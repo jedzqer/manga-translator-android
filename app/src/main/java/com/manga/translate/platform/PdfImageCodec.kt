@@ -75,35 +75,21 @@ internal object PdfImageCodec {
         context: Context,
         contentResolver: ContentResolver,
         uri: Uri
-    ): PdfImportPlan? {
-        val descriptor = try {
-            contentResolver.openFileDescriptor(uri, "r")
-        } catch (_: Exception) {
-            null
-        } catch (_: OutOfMemoryError) {
-            return PdfImportPlan(emptyList(), Long.MAX_VALUE)
-        } ?: return null
-        return descriptor.use { pfd ->
-            var originalImageExtractor: PdfOriginalImageExtractor? = null
-            try {
-                originalImageExtractor = PdfOriginalImageExtractor.open(context, contentResolver, uri)
-                PdfRenderer(pfd).use { renderer ->
-                    val sizes = inspectImportPages(renderer)
-                    val estimates = if (originalImageExtractor == null) emptyList() else sizes.mapIndexed { index, size ->
-                        originalImageExtractor.estimatePagePeakBytes(index, size)
-                    }
-                    PdfImportPlan(sizes, pagePeakBytes = estimates)
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: OutOfMemoryError) {
-                PdfImportPlan(emptyList(), Long.MAX_VALUE)
-            } catch (_: Exception) {
-                null
-            } finally {
-                originalImageExtractor?.close()
+    ): PdfImportPlan? = try {
+        withImportSource(context, contentResolver, uri) { renderer, extractor, documentBytes ->
+            val sizes = inspectImportPages(renderer)
+            val estimates = sizes.mapIndexed { index, size ->
+                extractor?.estimatePagePeakBytes(index, size)
+                    ?: PdfImportMemoryEstimator.renderBytes(size, documentBytes = documentBytes)
             }
+            PdfImportPlan(sizes, pagePeakBytes = estimates)
         }
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: OutOfMemoryError) {
+        PdfImportPlan(emptyList(), Long.MAX_VALUE)
+    } catch (_: Exception) {
+        null
     }
 
     suspend fun estimateImportPeakBytes(
@@ -118,65 +104,87 @@ internal object PdfImageCodec {
         uri: Uri,
         outputDir: File,
         importPlan: PdfImportPlan? = null
-    ): Int {
-        val originalImageExtractor = PdfOriginalImageExtractor.open(context, contentResolver, uri)
-        return try {
-            val descriptor = originalImageExtractor?.openRendererDescriptor()
-                ?: contentResolver.openFileDescriptor(uri, "r")
-                ?: throw ImportFileException(R.string.pdf_import_cannot_open)
-            descriptor.use { pfd ->
-                PdfRenderer(pfd).use { renderer ->
-                    val pageSizes = importPlan
-                        ?.takeIf { it.pageSizes.size == renderer.pageCount }
-                        ?.pageSizes
-                        ?: inspectImportPages(renderer)
-                    ensureImportSpace(context, outputDir, pageSizes.sumOf { it.pixels })
-                    var imported = 0
-                    for (index in pageSizes.indices) {
-                        currentCoroutineContext().ensureActive()
-                        if (originalImageExtractor?.extractPage(index, outputDir) == true) {
-                            imported += 1
-                            continue
-                        }
-                        val size = pageSizes[index]
-                        for (strip in size.strips()) {
-                            currentCoroutineContext().ensureActive()
-                            val bitmap = createBitmap(size.width, strip.height, Bitmap.Config.ARGB_8888)
-                            try {
-                                bitmap.eraseColor(0xFFFFFFFF.toInt())
-                                // PdfRenderer retains decoded source images for the lifetime of
-                                // a page. Close each strip's page before encoding so those native
-                                // caches cannot accumulate across a long page's strips.
-                                renderer.openPage(index).use { page ->
-                                    page.render(bitmap, null, size.renderMatrix(strip.top), PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                                }
-                                val fileName = size.fileName(index, strip.index)
-                                val destination = File(outputDir, fileName)
-                                val temporary = File(outputDir, ".$fileName.tmp")
-                                try {
-                                    FileOutputStream(temporary).use { output ->
-                                        if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
-                                            throw IllegalStateException("Failed to encode PDF page ${index + 1}")
-                                        }
-                                    }
-                                    currentCoroutineContext().ensureActive()
-                                    if (!temporary.renameTo(destination)) {
-                                        throw IllegalStateException("Failed to commit PDF page ${index + 1}")
-                                    }
-                                } finally {
-                                    temporary.delete()
-                                }
-                                imported += 1
-                            } finally {
-                                bitmap.recycle()
+    ): Int = withImportSource(context, contentResolver, uri) { renderer, originalImageExtractor, _ ->
+        val pageSizes = importPlan
+            ?.takeIf { it.pageSizes.size == renderer.pageCount }
+            ?.pageSizes
+            ?: inspectImportPages(renderer)
+        ensureImportSpace(context, outputDir, pageSizes.sumOf { it.pixels })
+        var imported = 0
+        for (index in pageSizes.indices) {
+            currentCoroutineContext().ensureActive()
+            if (originalImageExtractor?.extractPage(index, outputDir) == true) {
+                imported += 1
+                continue
+            }
+            val size = pageSizes[index]
+            for (strip in size.strips()) {
+                currentCoroutineContext().ensureActive()
+                val bitmap = createBitmap(size.width, strip.height, Bitmap.Config.ARGB_8888)
+                try {
+                    bitmap.eraseColor(0xFFFFFFFF.toInt())
+                    // PdfRenderer retains decoded source images for the lifetime of
+                    // a page. Close each strip's page before encoding so those native
+                    // caches cannot accumulate across a long page's strips.
+                    renderer.openPage(index).use { page ->
+                        page.render(bitmap, null, size.renderMatrix(strip.top), PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                    }
+                    val fileName = size.fileName(index, strip.index)
+                    val destination = File(outputDir, fileName)
+                    val temporary = File(outputDir, ".$fileName.tmp")
+                    try {
+                        FileOutputStream(temporary).use { output ->
+                            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
+                                throw IllegalStateException("Failed to encode PDF page ${index + 1}")
                             }
                         }
+                        currentCoroutineContext().ensureActive()
+                        if (!temporary.renameTo(destination)) {
+                            throw IllegalStateException("Failed to commit PDF page ${index + 1}")
+                        }
+                    } finally {
+                        temporary.delete()
                     }
-                    imported
+                    imported += 1
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+        }
+        imported
+    }
+
+    private suspend fun <T> withImportSource(
+        context: Context,
+        contentResolver: ContentResolver,
+        uri: Uri,
+        block: suspend (PdfRenderer, PdfOriginalImageExtractor?, Long) -> T
+    ): T {
+        // Providers can return a pipe. Both PDF readers need a seekable local file.
+        val source = File.createTempFile("pdf_import_", ".pdf", context.cacheDir)
+        try {
+            val input = contentResolver.openInputStream(uri)
+                ?: throw ImportFileException(R.string.pdf_import_cannot_open)
+            input.use {
+                source.outputStream().use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                    }
+                }
+            }
+            return ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+                PdfRenderer(descriptor).use { renderer ->
+                    PdfOriginalImageExtractor.open(context, source).use { extractor ->
+                        block(renderer, extractor, source.length())
+                    }
                 }
             }
         } finally {
-            originalImageExtractor?.close()
+            source.delete()
         }
     }
 

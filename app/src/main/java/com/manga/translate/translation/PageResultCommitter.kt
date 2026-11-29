@@ -1,15 +1,13 @@
 package com.manga.translate.translation
 
-import com.manga.translate.model.PageTranslationStatus
-import com.manga.translate.model.TranslationResult
-import com.manga.translate.platform.AppLogger
 import com.manga.translate.storage.PageProgressStatus
 import com.manga.translate.storage.TranslationProgressStore
 import java.io.File
 
 internal class PageResultCommitter(
     private val translationPipeline: TranslationPipeline,
-    private val progressStore: TranslationProgressStore
+    private val progressStore: TranslationProgressStore,
+    private val refreshImages: suspend (File) -> Unit
 ) {
     suspend fun commit(
         folder: File,
@@ -17,41 +15,32 @@ internal class PageResultCommitter(
         execution: PageTranslationExecutionResult?,
         errorMessage: String?
     ): Boolean {
-        val result = execution?.result
-        if (result != null) {
-            saveResult(folder, image, result)
-            return false
+        val status = when (execution) {
+            is PageTranslationExecutionResult.Replace -> {
+                translationPipeline.saveResult(image, execution.result)
+                PageProgressStatus.SAVED
+            }
+            is PageTranslationExecutionResult.Refill -> {
+                if (translationPipeline.mergePendingResult(image, execution.changes) == null) {
+                    PageProgressStatus.FAILED
+                } else {
+                    PageProgressStatus.SAVED
+                }
+            }
+            is PageTranslationExecutionResult.Preserve ->
+                if (execution.skipped) PageProgressStatus.SKIPPED else PageProgressStatus.SAVED
+            is PageTranslationExecutionResult.SkipIfAbsent -> {
+                if (translationPipeline.saveResultIfAbsent(image, execution.result)) refreshImages(folder)
+                PageProgressStatus.SKIPPED
+            }
+            PageTranslationExecutionResult.Failed, null -> PageProgressStatus.FAILED
         }
-        if (execution?.recoveredFromModelError == true) {
-            progressStore.update(folder, image.name, PageProgressStatus.SKIPPED)
-            return false
-        }
-        recordFailure(folder, image, errorMessage)
-        return true
+        if (status == PageProgressStatus.FAILED) recordFailure(folder, image, errorMessage)
+        else progressStore.update(folder, image.name, status)
+        return status == PageProgressStatus.FAILED
     }
 
     suspend fun recordFailure(folder: File, image: File, errorMessage: String?) {
         progressStore.update(folder, image.name, PageProgressStatus.FAILED, errorMessage)
-        val existing = translationPipeline.loadAnyTranslation(image) ?: return
-        if (existing.metadata.status == PageTranslationStatus.SUCCESS || existing.metadata.isManual()) return
-
-        val failedResult = existing.copy(
-            metadata = existing.metadata.copy(status = PageTranslationStatus.FAILED)
-        )
-        try {
-            translationPipeline.saveResult(image, failedResult)
-        } catch (e: Exception) {
-            AppLogger.log("Library", "Failed to record FAILED status for ${image.name}", e)
-        }
-    }
-
-    private suspend fun saveResult(folder: File, image: File, result: TranslationResult) {
-        translationPipeline.saveResult(image, result)
-        val status = if (result.metadata.status == PageTranslationStatus.SKIPPED) {
-            PageProgressStatus.SKIPPED
-        } else {
-            PageProgressStatus.SAVED
-        }
-        progressStore.update(folder, image.name, status)
     }
 }

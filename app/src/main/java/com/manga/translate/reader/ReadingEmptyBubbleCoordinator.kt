@@ -77,21 +77,27 @@ internal class ReadingEmptyBubbleCoordinator(
         }
 
         val preferences = preferencesGateway
+        val targetKey = translationTargetKey
         if (preferences.isVlDirectTranslateEnabled(folder) && !preferences.isFullTranslateEnabled(folder)) {
             val settingsFolder = repository.resolveSettingsFolder(folder)
-            val glossary = glossaryStore.load(settingsFolder, translationTargetKey)
+            val glossary = withContext(Dispatchers.IO) {
+                val chapterGlossary = glossaryStore.load(folder, targetKey)
+                if (settingsFolder == folder) chapterGlossary
+                else glossaryStore.load(settingsFolder, targetKey) + chapterGlossary
+            }
             val processing = preferences.isGlossaryProcessingEnabled(folder)
             val pipeline = translationPipelineFactory()
             val outcome = try {
                 pipeline.translateImageWithVl(imageFile, getTranslationLanguage(folder), glossary, processing,
                     baseTranslation, fullVisual = preferences.isVlFullVisualEnabled(folder))
             } finally { pipeline.releaseLoadedModels() }
-            val result = outcome.result ?: return@withContext null
-            if (processing && outcome.glossaryUsed.isNotEmpty()) {
-                glossary.putAll(outcome.glossaryUsed)
-                glossaryStore.save(settingsFolder, glossary, translationTargetKey)
-            }
-            translationStore.save(imageFile, result)
+            val changes = outcome.changes ?: return@withContext null
+            val result = withContext(Dispatchers.IO) {
+                if (processing && outcome.glossaryUsed.isNotEmpty()) {
+                    glossaryStore.mergeAdditions(folder, outcome.glossaryUsed, targetKey)
+                }
+                translationStore.mergePending(imageFile, changes.additions, changes.removedIds)
+            } ?: return@withContext null
             return@withContext EmptyBubbleProcessOutcome(result, true, result.bubbles.count { it.needsTranslationRetry() })
         }
 
@@ -101,7 +107,7 @@ internal class ReadingEmptyBubbleCoordinator(
             ocrSettings.useLocalOcr
         )
         val useLocalOcr = ocrSettings.useLocalOcr && language.supportsLocalOcr()
-        val glossary = glossaryStore.load(folder, translationTargetKey)
+        val glossary = withContext(Dispatchers.IO) { glossaryStore.load(folder, targetKey) }
         val cropSource = PipelineBitmapDecoder.openCropSource(imageFile) ?: return@withContext null
         val localModelLease = localModelMemoryManager.acquire("ReadingEmptyBubble")
 
@@ -155,9 +161,8 @@ internal class ReadingEmptyBubbleCoordinator(
                     return@withContext null
                 }
                 if (processing && translated.glossaryUsed.isNotEmpty()) {
-                    glossary.putAll(translated.glossaryUsed)
                     withContext(Dispatchers.IO) {
-                        glossaryStore.save(folder, glossary, translationTargetKey)
+                        glossaryStore.mergeAdditions(folder, translated.glossaryUsed, targetKey)
                     }
                 }
                 val translationMap = translated.bubbles.associateBy { it.id }

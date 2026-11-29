@@ -180,33 +180,20 @@ internal class ResponseParser {
         requestedIds: List<Int>
     ): LlmBubbleTranslationResult {
         val cleaned = stripCodeFence(content)
-        val directFallback = parseBubbleTranslationFallback(cleaned, requestedIds)
-        if (directFallback != null) {
-            return directFallback
-        }
         return try {
-            if (cleaned.trim().startsWith("[")) {
-                val items = parseBubbleTranslationItems(JSONArray(cleaned))
-                if (items.isEmpty()) {
-                    throw LlmResponseException(LlmErrorCode.MissingTranslationItems, content)
-                }
-                return LlmBubbleTranslationResult(items = items, glossaryUsed = emptyMap())
+            if (cleaned.startsWith("[")) {
+                LlmBubbleTranslationResult(
+                    parseStructuredItems(JSONArray(cleaned), requestedIds, content), emptyMap()
+                )
+            } else {
+                val root = JSONObject(cleaned)
+                val array = findBubbleTranslationItemsArray(root)
+                    ?: throw LlmResponseException(LlmErrorCode.MissingTranslationItems, content)
+                LlmBubbleTranslationResult(parseStructuredItems(array, requestedIds, content), parseGlossaryUsed(root))
             }
-            val json = JSONObject(cleaned)
-            val items = extractBubbleTranslationItems(json, requestedIds)
-            if (items.isEmpty()) {
-                AppLogger.log("LlmClient", "Missing items field in structured translation response")
-                throw LlmResponseException(LlmErrorCode.MissingTranslationItems, content)
-            }
-            LlmBubbleTranslationResult(items = items, glossaryUsed = parseGlossaryUsed(json))
         } catch (e: LlmResponseException) {
             throw e
         } catch (e: Exception) {
-            AppLogger.log(
-                "LlmClient",
-                "Invalid structured translation response format: ${summarizeBody(content)}",
-                e
-            )
             throw LlmResponseException(LlmErrorCode.InvalidFormat, content, e)
         }
     }
@@ -217,24 +204,37 @@ internal class ResponseParser {
         }
         val array = root.optJSONArray("items")
             ?: throw LlmResponseException(LlmErrorCode.MissingTranslationItems, content)
+        return LlmBubbleTranslationResult(parseStructuredItems(array, requestedIds, content), parseGlossaryUsed(root))
+    }
+
+    private fun parseStructuredItems(
+        array: JSONArray,
+        requestedIds: List<Int>,
+        content: String
+    ): List<LlmBubbleTranslationItem> {
         val items = (0 until array.length()).map { index ->
             val item = array.optJSONObject(index)
                 ?: throw LlmResponseException(LlmErrorCode.InvalidFormat, content)
             val id = item.opt("id")
-            val parsedId = parseBubbleTranslationItemId(id)
-            if (parsedId == null || (id is Number && id.toDouble() != parsedId.toDouble())) {
-                throw LlmResponseException(LlmErrorCode.InvalidFormat, content)
-            }
+            val parsedId = when (id) {
+                is Number -> id.toInt().takeIf { id.toDouble() == it.toDouble() }
+                is String -> id.trim().toIntOrNull()
+                else -> null
+            } ?: throw LlmResponseException(LlmErrorCode.InvalidFormat, content)
             val translation = listOf("translation", "translated_text", "translatedText")
                 .firstNotNullOfOrNull { item.opt(it) as? String }
                 ?: throw LlmResponseException(LlmErrorCode.MissingTranslation, content)
-            LlmBubbleTranslationItem(parsedId, translation.trim())
+            val normalized = translation.trim()
+            if (normalized.isEmpty() && translation.isNotEmpty()) {
+                throw LlmResponseException(LlmErrorCode.MissingTranslation, content)
+            }
+            LlmBubbleTranslationItem(parsedId, normalized)
         }
-        val ids = items.map { it.id }
-        if (ids.size != ids.toSet().size || ids.toSet() != requestedIds.toSet()) {
+        val ids = items.map { it.id }.toSet()
+        if (items.size != ids.size || ids != requestedIds.toSet()) {
             throw LlmResponseException(LlmErrorCode.MissingTranslationItems, content)
         }
-        return LlmBubbleTranslationResult(items, parseGlossaryUsed(root))
+        return items
     }
 
     fun parseImageTranslationContent(content: String): String? {
@@ -425,35 +425,6 @@ internal class ResponseParser {
         return LlmTranslationResult(trimmed, emptyMap())
     }
 
-    private fun parseBubbleTranslationFallback(
-        content: String,
-        requestedIds: List<Int>
-    ): LlmBubbleTranslationResult? {
-        val trimmed = content.trim()
-        if (trimmed.isBlank()) return null
-        if (trimmed.startsWith("{") || trimmed.startsWith("[")) return null
-        val singleId = requestedIds.singleOrNull() ?: return null
-        return LlmBubbleTranslationResult(
-            items = listOf(LlmBubbleTranslationItem(id = singleId, translation = trimmed)),
-            glossaryUsed = emptyMap()
-        )
-    }
-
-    private fun extractBubbleTranslationItems(
-        json: JSONObject,
-        requestedIds: List<Int>
-    ): List<LlmBubbleTranslationItem> {
-        findBubbleTranslationItemsArray(json)?.let { array ->
-            return parseBubbleTranslationItems(array)
-        }
-        val singleId = requestedIds.singleOrNull()
-        val translation = extractStructuredTranslationText(json)
-        if (singleId != null && translation.isNotBlank()) {
-            return listOf(LlmBubbleTranslationItem(id = singleId, translation = translation))
-        }
-        return emptyList()
-    }
-
     private fun findBubbleTranslationItemsArray(json: JSONObject): JSONArray? {
         val directKeys = listOf("items", "translations", "translation_items", "translationItems")
         for (key in directKeys) {
@@ -465,30 +436,6 @@ internal class ResponseParser {
             findBubbleTranslationItemsArray(nested)?.let { return it }
         }
         return null
-    }
-
-    private fun parseBubbleTranslationItems(array: JSONArray): List<LlmBubbleTranslationItem> {
-        val items = ArrayList<LlmBubbleTranslationItem>(array.length())
-        for (i in 0 until array.length()) {
-            when (val item = array.opt(i)) {
-                is JSONObject -> {
-                    val id = parseBubbleTranslationItemId(item.opt("id"))
-                    val translation = extractStructuredTranslationText(item).trim()
-                    if (id != null) {
-                        items.add(LlmBubbleTranslationItem(id = id, translation = translation))
-                    }
-                }
-            }
-        }
-        return items
-    }
-
-    private fun parseBubbleTranslationItemId(value: Any?): Int? {
-        return when (value) {
-            is Number -> value.toInt()
-            is String -> value.trim().toIntOrNull()
-            else -> null
-        }
     }
 
     private fun extractTranslationText(json: JSONObject): String {
@@ -505,15 +452,6 @@ internal class ResponseParser {
         for (key in nestedKeys) {
             val nested = json.optJSONObject(key) ?: continue
             extractTranslationText(nested).takeIf { it.isNotBlank() }?.let { return it }
-        }
-        return ""
-    }
-
-    private fun extractStructuredTranslationText(json: JSONObject): String {
-        val translationKeys = listOf("translation", "translated_text", "translatedText")
-        for (key in translationKeys) {
-            val value = json.optString(key, "").trim()
-            if (value.isNotBlank()) return value
         }
         return ""
     }

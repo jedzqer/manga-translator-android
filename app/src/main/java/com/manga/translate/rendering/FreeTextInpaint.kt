@@ -12,10 +12,12 @@ import com.manga.translate.di.appContainer
 import com.manga.translate.platform.AppLogger
 import java.io.File
 import kotlin.math.ceil
+import org.opencv.android.Utils
 import org.opencv.android.OpenCVLoader
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
+import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.photo.Photo
 import org.opencv.imgproc.Imgproc
@@ -33,23 +35,63 @@ internal object FreeTextInpaint {
     }
 
     // Transparent outside the stroke mask, so overlapping overlays keep their contents.
-    class Patch(val bitmap: Bitmap, val samplingBitmap: Bitmap, val normalizedBounds: RectF) {
+    class Patch(val bitmap: Bitmap?, val samplingBitmap: Bitmap, val normalizedBounds: RectF) {
         fun draw(canvas: Canvas, page: RectF, alpha: Int) {
+            val overlay = bitmap ?: return
             val r = normalizedBounds
             val target = RectF(page.left + r.left * page.width(), page.top + r.top * page.height(),
                 page.left + r.right * page.width(), page.top + r.bottom * page.height())
-            canvas.drawBitmap(bitmap, null, target, Paint(Paint.FILTER_BITMAP_FLAG).apply { this.alpha = alpha })
+            canvas.drawBitmap(overlay, null, target, Paint(Paint.FILTER_BITMAP_FLAG).apply { this.alpha = alpha })
         }
+    }
 
-        fun drawText(page: RectF, dx: Float, dy: Float, paint: android.text.TextPaint,
-            opacity: Int, draw: () -> Unit) {
-            val bounds = RectF(page.left + normalizedBounds.left * page.width() - dx,
-                page.top + normalizedBounds.top * page.height() - dy,
-                page.left + normalizedBounds.right * page.width() - dx,
-                page.top + normalizedBounds.bottom * page.height() - dy)
-            FreeTextBackground.draw(samplingBitmap, bounds, paint, opacity, draw)
+    // A coarse, filtered color field keeps the glyph backing available while OCR runs.
+    @Suppress("DEPRECATION")
+    fun preview(bitmap: Bitmap?, file: File?, region: RectF): Patch? {
+        val decoder = if (file != null) runCatching {
+            BitmapRegionDecoder.newInstance(file.absolutePath, false)
+        }.getOrNull() else null
+        try {
+            val source = bitmap?.takeUnless { it.isRecycled }
+            val w = decoder?.width ?: source?.width ?: return null
+            val h = decoder?.height ?: source?.height ?: return null
+            val crop = Rect((region.left * w).toInt(), (region.top * h).toInt(),
+                ceil(region.right * w).toInt(), ceil(region.bottom * h).toInt())
+            if (!crop.intersect(0, 0, w, h)) return null
+            val longest = maxOf(crop.width(), crop.height())
+            val previewSide = if (ready) 96 else 8
+            val sample = Integer.highestOneBit((longest / previewSide).coerceAtLeast(1))
+            val decoded = decoder?.decodeRegion(crop, android.graphics.BitmapFactory.Options().apply {
+                inSampleSize = sample
+            })
+            try {
+                val input = decoded ?: source ?: return null
+                val scale = minOf(1.0, previewSide.toDouble() / longest)
+                val small = Bitmap.createBitmap(ceil(crop.width() * scale).toInt(),
+                    ceil(crop.height() * scale).toInt(), Bitmap.Config.ARGB_8888)
+                Canvas(small).drawBitmap(input, if (decoded == null) crop else null,
+                    Rect(0, 0, small.width, small.height), Paint(Paint.FILTER_BITMAP_FLAG))
+                val samples = if (ready) {
+                    val rgba = Mat()
+                    try {
+                        Utils.bitmapToMat(small, rgba)
+                        blurredSamples(rgba)
+                    } finally {
+                        rgba.release()
+                        small.recycle()
+                    }
+                } else small
+                return Patch(null, samples, RectF(crop.left.toFloat() / w, crop.top.toFloat() / h,
+                    crop.right.toFloat() / w, crop.bottom.toFloat() / h))
+            } finally {
+                decoded?.recycle()
+            }
+        } catch (e: RuntimeException) {
+            AppLogger.log("FreeTextInpaint", "Could not sample text background", e)
+            return null
+        } finally {
+            decoder?.recycle()
         }
-
     }
 
     @Suppress("DEPRECATION")
@@ -97,29 +139,28 @@ internal object FreeTextInpaint {
             // Small selections already localize the strokes. A large selection may contain
             // whole panels, so require text-line evidence before touching their artwork.
             val tightSelection = maxOf(strokesBox.width(), strokesBox.height()) <= TIGHT_SELECTION_MAX_SIDE && sample == 1
-            val lines = if (tightSelection) {
+            val detected = if (tightSelection) {
                 listOf(strokesBox)
             } else {
                 context.appContainer.ocrEngineRegistry.getEnglishLineDetector("FreeTextInpaint")
                     ?.detectLines(local).orEmpty().mapNotNull { line ->
                         val bounds = Rect(line.left.toInt(), line.top.toInt(),
                             ceil(line.right).toInt(), ceil(line.bottom).toInt())
-                        // A clipped detection lacks the context to distinguish letters
-                        // from texture continuing on the other side of the crop.
-                        bounds.takeIf { it.left > 0 && it.top > 0 && it.right < width &&
-                            it.bottom < height && it.intersect(strokesBox) }
+                        bounds.takeIf { Rect.intersects(it, strokesBox) }
                     }
             }
-            val repairedPixels = IntArray(pixels.size)
-            if (lines.isEmpty() || minOf(width, height) < 5 ||
-                !repair(pixels, repairedPixels, width, height, strokesBox, lines, tightSelection)) {
+            val completeLines = if (tightSelection) detected else detected.filter {
+                it.left > 0 && it.top > 0 && it.right < width && it.bottom < height
+            }
+            detected.forEach { it.intersect(strokesBox) }
+            val samples = if (detected.isEmpty() || minOf(width, height) < 5) null else
+                repair(pixels, width, height, strokesBox, completeLines, detected, tightSelection)
+            if (samples == null) {
                 local.recycle()
                 return null
             }
             local.setPixels(pixels, 0, width, 0, 0, width, height)
-            val samplingBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            samplingBitmap.setPixels(repairedPixels, 0, width, 0, 0, width, height)
-            return Patch(local, samplingBitmap, RectF(crop.left.toFloat()/w, crop.top.toFloat()/h,
+            return Patch(local, samples, RectF(crop.left.toFloat()/w, crop.top.toFloat()/h,
                 crop.right.toFloat()/w, crop.bottom.toFloat()/h))
         } catch (e: RuntimeException) {
             AppLogger.log("FreeTextInpaint", "Could not repair text region", e)
@@ -129,8 +170,24 @@ internal object FreeTextInpaint {
         }
     }
 
-    private fun repair(pixels: IntArray, repairedPixels: IntArray, w: Int, h: Int, box: Rect,
-        lines: List<Rect>, tightSelection: Boolean): Boolean {
+    // Average fine ink and screentone first. Interpolation of this small Gaussian field
+    // supplies local color at any display scale without blurring a full crop per bubble.
+    private fun blurredSamples(image: Mat): Bitmap {
+        val scale = minOf(1.0, 24.0 / maxOf(image.cols(), image.rows()))
+        val width = ceil(image.cols() * scale).toInt()
+        val height = ceil(image.rows() * scale).toInt()
+        val field = Mat()
+        try {
+            Imgproc.resize(image, field, Size(width.toDouble(), height.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
+            Imgproc.GaussianBlur(field, field, Size(5.0, 5.0), 0.0)
+            return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { Utils.matToBitmap(field, it) }
+        } finally {
+            field.release()
+        }
+    }
+
+    private fun repair(pixels: IntArray, w: Int, h: Int, box: Rect,
+        lines: List<Rect>, outlineLines: List<Rect>, tightSelection: Boolean): Bitmap? {
         val rgb = Mat(h, w, CvType.CV_8UC3)
         val gray = Mat()
         val mask = Mat()
@@ -163,18 +220,40 @@ internal object FreeTextInpaint {
                 }
             }
             val selected = ByteArray(pixels.size)
-            collectStrokes(gray, lightRegions, true, tightSelection, selected)
-            collectStrokes(gray, darkRegions, false, tightSelection, selected)
             mask.create(h, w, CvType.CV_8U)
-            mask.put(0, 0, selected)
+            mask.setTo(Scalar.all(0.0))
+            collectStrokes(gray, lightRegions, true, tightSelection, selected) {
+                addOutlinedGlyphs(it, mask, outlineLines, luminance)
+            }
+            collectStrokes(gray, darkRegions, false, tightSelection, selected)
+            // A noisy small crop can exhaust the ordinary ink budget even though its
+            // enclosed letters are well localized. Budget the two masks independently.
+            val boxArea = box.width() * box.height()
+            val ordinaryLimit = (boxArea * if (tightSelection) 0.35 else 0.65).toInt()
+            val totalLimit = (boxArea * 0.65).toInt()
+            val roi = org.opencv.core.Rect(box.left, box.top, box.width(), box.height())
+            fun inkInBox(mat: Mat): Int {
+                val inside = mat.submat(roi)
+                return try { Core.countNonZero(inside) } finally { inside.release() }
+            }
+            result.create(h, w, CvType.CV_8U)
+            result.put(0, 0, selected)
+            Imgproc.dilate(result, result, kernel)
+            val ordinaryInk = inkInBox(result)
+            if (ordinaryInk > ordinaryLimit) result.setTo(Scalar.all(0.0))
             Imgproc.dilate(mask, mask, kernel)
+            Core.bitwise_or(mask, result, mask)
+            if (inkInBox(mask) > totalLimit) result.copyTo(mask)
+            val ink = inkInBox(mask)
+            if (ink == 0) return null
             val strokes = ByteArray(pixels.size)
             mask.get(0, 0, strokes)
             for (i in strokes.indices) if (!box.contains(i % w, i / w)) strokes[i] = 0
             mask.put(0, 0, strokes)
-            val ink = Core.countNonZero(mask)
-            val coverageLimit = if (tightSelection) 0.35 else 0.65
-            if (ink == 0 || ink > box.width() * box.height() * coverageLimit) return false
+            if (ordinaryInk in 1..ordinaryLimit && ink < ordinaryLimit) {
+                extendStrokeOutlines(rgb, mask, pixels, selected, strokes, lightRegions, darkRegions,
+                    ordinaryLimit - ink)
+            }
             Photo.inpaint(rgb, mask, result, 3.0, Photo.INPAINT_TELEA)
             result.get(0, 0, bytes)
             for (i in pixels.indices) {
@@ -182,15 +261,7 @@ internal object FreeTextInpaint {
                     bytes[3*i+1].toInt() and 255, bytes[3*i+2].toInt() and 255)
                 pixels[i] = if (strokes[i].toInt() == 0) Color.TRANSPARENT else repaired
             }
-            // Smooth the complete repaired crop once, before discarding pixels outside the ink mask.
-            val sigma = (minOf(box.width(), box.height()) * 0.06).coerceIn(1.0, 8.0)
-            Imgproc.GaussianBlur(result, result, Size(0.0, 0.0), sigma)
-            result.get(0, 0, bytes)
-            for (i in repairedPixels.indices) {
-                repairedPixels[i] = Color.rgb(bytes[3*i].toInt() and 255,
-                    bytes[3*i+1].toInt() and 255, bytes[3*i+2].toInt() and 255)
-            }
-            return true
+            return blurredSamples(result)
         } finally {
             rgb.release()
             gray.release()
@@ -200,11 +271,154 @@ internal object FreeTextInpaint {
         }
     }
 
+    // Only closed interiors inside a detected line can supply a glyph core. Restrict
+    // its rim to nearby dark ink, even when adjacent letters share a single outline.
+    private fun addOutlinedGlyphs(ink: Mat, mask: Mat, lines: List<Rect>, luminance: ByteArray) {
+        val interiors = Mat()
+        val labels = Mat()
+        val stats = Mat()
+        val centers = Mat()
+        val band = Mat()
+        val kernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(11.0, 11.0))
+        try {
+            Core.bitwise_not(ink, interiors)
+            val count = Imgproc.connectedComponentsWithStats(interiors, labels, stats, centers, 4, CvType.CV_32S)
+            val boxes = IntArray(count * Imgproc.CC_STAT_MAX)
+            stats.get(0, 0, boxes)
+            val width = ink.cols()
+            val height = ink.rows()
+            val eligible = BooleanArray(count)
+            for (id in 1 until count) {
+                val offset = id * Imgproc.CC_STAT_MAX
+                val x = boxes[offset + Imgproc.CC_STAT_LEFT]
+                val y = boxes[offset + Imgproc.CC_STAT_TOP]
+                val right = x + boxes[offset + Imgproc.CC_STAT_WIDTH]
+                val bottom = y + boxes[offset + Imgproc.CC_STAT_HEIGHT]
+                eligible[id] = x > 0 && y > 0 && right < width && bottom < height &&
+                    boxes[offset + Imgproc.CC_STAT_AREA] >= 8 && lines.any { it.contains(x, y, right, bottom) }
+            }
+            if (!eligible.any { it }) return
+            // Exclude broad openings such as furniture frames. A letter core stays
+            // close to its rim, and contains bright pixels even after smoothing.
+            Imgproc.dilate(ink, band, kernel, org.opencv.core.Point(-1.0, -1.0), 2)
+            val cores = ByteArray(luminance.size)
+            band.get(0, 0, cores)
+            val ids = IntArray(cores.size)
+            labels.get(0, 0, ids)
+            val bright = IntArray(count)
+            for (i in ids.indices) {
+                val id = ids[i]
+                if (cores[i] == 0.toByte()) eligible[id] = false
+                if ((luminance[i].toInt() and 255) >= 215) bright[id]++
+            }
+            for (id in 1 until count) {
+                if (bright[id] * 5 < boxes[id * Imgproc.CC_STAT_MAX + Imgproc.CC_STAT_AREA]) eligible[id] = false
+            }
+            if (!eligible.any { it }) return
+            for (i in ids.indices) cores[i] = if (eligible[ids[i]]) 0xff.toByte() else 0
+            mask.put(0, 0, cores)
+            Imgproc.dilate(mask, band, kernel)
+            Core.bitwise_and(band, ink, band)
+            Core.bitwise_or(mask, band, mask)
+        } finally {
+            kernel.release()
+            band.release()
+            centers.release()
+            stats.release()
+            labels.release()
+            interiors.release()
+        }
+    }
+
+    // Around a consistent background, RGB contrast also reveals outlines with the
+    // same luminance as the page. Require the whole component to follow existing ink.
+    private fun extendStrokeOutlines(
+        rgb: Mat, mask: Mat, pixels: IntArray, seeds: ByteArray, strokes: ByteArray,
+        lightRegions: ByteArray, darkRegions: ByteArray, remainingCoverage: Int
+    ) {
+        val background = borderColor(pixels, rgb.cols(), rgb.rows()) ?: return
+        val red = Color.red(background)
+        val green = Color.green(background)
+        val blue = Color.blue(background)
+        val foreground = Mat()
+        val labels = Mat()
+        val band = Mat()
+        val kernel = Mat.ones(7, 7, CvType.CV_8U)
+        try {
+            Core.inRange(rgb, Scalar(red - 18.0, green - 18.0, blue - 18.0),
+                Scalar(red + 18.0, green + 18.0, blue + 18.0), foreground)
+            Core.bitwise_not(foreground, foreground)
+            Imgproc.dilate(mask, band, kernel)
+            Core.subtract(band, mask, labels)
+            Core.bitwise_and(labels, foreground, labels)
+            if (Core.countNonZero(labels) == 0) return
+
+            val count = Imgproc.connectedComponents(foreground, labels)
+            val ids = IntArray(pixels.size)
+            labels.get(0, 0, ids)
+            val nearStroke = ByteArray(pixels.size)
+            band.get(0, 0, nearStroke)
+            val anchored = BooleanArray(count)
+            val contained = BooleanArray(count) { true }
+            contained[0] = false
+            for (i in ids.indices) {
+                val id = ids[i]
+                if (id == 0) continue
+                if (seeds[i] != 0.toByte()) anchored[id] = true
+                if (nearStroke[i] == 0.toByte() || (lightRegions[i] == 0.toByte() && darkRegions[i] == 0.toByte())) {
+                    contained[id] = false
+                }
+            }
+            val expanded = strokes.copyOf()
+            var added = 0
+            for (i in ids.indices) {
+                val id = ids[i]
+                if (strokes[i] == 0.toByte() && anchored[id] && contained[id]) {
+                    if (++added > remainingCoverage) return
+                    expanded[i] = 0xff.toByte()
+                }
+            }
+            if (added > 0) {
+                expanded.copyInto(strokes)
+                mask.put(0, 0, strokes)
+            }
+        } finally {
+            foreground.release()
+            labels.release()
+            band.release()
+            kernel.release()
+        }
+    }
+
+    private fun borderColor(pixels: IntArray, width: Int, height: Int): Int? {
+        val samples = IntArray(64)
+        for (i in 0 until 16) {
+            val x = i * (width - 1) / 15
+            val y = i * (height - 1) / 15
+            samples[4 * i] = pixels[x]
+            samples[4 * i + 1] = pixels[(height - 1) * width + x]
+            samples[4 * i + 2] = pixels[y * width]
+            samples[4 * i + 3] = pixels[y * width + width - 1]
+        }
+        // Any representative border sample is sufficient if the consensus check passes.
+        samples.sort()
+        val typical = samples[samples.size / 2]
+        val red = Color.red(typical)
+        val green = Color.green(typical)
+        val blue = Color.blue(typical)
+        val matching = samples.count {
+            Color.red(it) in red - 12..red + 12 && Color.green(it) in green - 12..green + 12 &&
+                Color.blue(it) in blue - 12..blue + 12
+        }
+        return typical.takeIf { matching >= 52 }
+    }
+
     private fun collectStrokes(
         gray: Mat, region: ByteArray, lightBackground: Boolean,
-        tightSelection: Boolean, selected: ByteArray
+        tightSelection: Boolean, selected: ByteArray, inspectCandidates: ((Mat) -> Unit)? = null
     ) {
-        if (region.none { it != 0.toByte() }) return
+        val hasRegion = region.any { it != 0.toByte() }
+        if (!hasRegion && inspectCandidates == null) return
         val candidates = Mat()
         val labels = Mat()
         try {
@@ -213,6 +427,8 @@ internal object FreeTextInpaint {
             Imgproc.adaptiveThreshold(gray, candidates, 255.0, Imgproc.ADAPTIVE_THRESH_GAUSSIAN_C,
                 if (lightBackground) Imgproc.THRESH_BINARY_INV else Imgproc.THRESH_BINARY,
                 block, if (lightBackground) contrast else -contrast)
+            inspectCandidates?.invoke(candidates)
+            if (!hasRegion) return
             if (tightSelection) {
                 val strokes = ByteArray(region.size)
                 candidates.get(0, 0, strokes)

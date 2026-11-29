@@ -8,6 +8,9 @@ import com.manga.translate.settings.SettingsStore
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
+import java.io.OutputStream
+import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -19,7 +22,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Creates a portable, lossless backup of the library and app preferences. */
-class AppBackupManager(private val context: Context) {
+class AppBackupManager internal constructor(
+    private val context: Context,
+    private val openRestoreOutput: (File) -> OutputStream
+) {
+    constructor(context: Context) : this(context, { FileOutputStream(it) })
+
     data class ImportResult(val mangaFiles: Int, val preferenceFiles: Int)
 
     data class ExportOptions(
@@ -64,8 +72,8 @@ class AppBackupManager(private val context: Context) {
 
     suspend fun importFrom(uri: Uri): ImportResult = withContext(Dispatchers.IO) {
         val ioScope = this
-        val staging = File(context.cacheDir, "backup_import_${System.currentTimeMillis()}")
-        staging.mkdirs()
+        val staging = File(context.cacheDir, "backup_import_${UUID.randomUUID()}")
+        if (!staging.mkdir()) throw IOException("Unable to create backup staging directory")
         var entries = 0
         var bytes = 0L
         try {
@@ -116,10 +124,13 @@ class AppBackupManager(private val context: Context) {
                 val destination = File(context.getExternalFilesDir(null) ?: context.filesDir, MANGA_LIBRARY_ROOT)
                 val copiedFiles = mutableListOf<File>()
                 val copiedDirs = mutableListOf<File>()
-                mangaCount = copyTree(stagedManga, destination, copiedFiles, copiedDirs) {
-                    ioScope.ensureActive()
+                try {
+                    mangaCount = copyTree(stagedManga, destination, copiedFiles, copiedDirs) {
+                        ioScope.ensureActive()
+                    }
+                } finally {
+                    restoreMtimes(destination, mtimes, copiedFiles, copiedDirs)
                 }
-                restoreMtimes(destination, mtimes, copiedFiles, copiedDirs)
             }
             var preferenceCount = 0
             listOf(SettingsStore.PREFS_NAME, "library_prefs", ReadingProgressStore.PREFS_NAME).forEach { name ->
@@ -131,7 +142,9 @@ class AppBackupManager(private val context: Context) {
             }
             val profiles = File(staging, "files/${SettingsStore.AI_PROVIDER_PROFILES_FILE_NAME}")
             if (profiles.isFile) {
-                profiles.copyTo(File(context.filesDir, profiles.name), overwrite = true)
+                restoreFile(profiles, File(context.filesDir, profiles.name), overwrite = true) {
+                    ioScope.ensureActive()
+                }
                 preferenceCount++
             }
             val stagedFonts = File(staging, "files/custom_fonts")
@@ -322,15 +335,47 @@ class AppBackupManager(private val context: Context) {
                     copyTree(it, File(destination, it.name), copiedFiles, copiedDirs, checkCancelled)
                 } ?: 0
         }
-        destination.parentFile?.mkdirs()
         // Preserve files already present in the library, especially translated JSON.
-        if (destination.exists()) return 0
-        source.copyTo(destination, overwrite = false)
+        if (!restoreFile(source, destination, overwrite = false, checkCancelled)) return 0
         copiedFiles?.add(destination)
         return 1
     }
 
+    private fun restoreFile(
+        source: File,
+        destination: File,
+        overwrite: Boolean,
+        checkCancelled: () -> Unit
+    ): Boolean {
+        if (!overwrite && destination.exists()) return false
+        val directory = destination.absoluteFile.parentFile ?: throw IOException("Missing restore directory")
+        directory.mkdirs()
+        val temporary = File.createTempFile(".backup-", ".tmp", directory)
+        try {
+            source.inputStream().use { input ->
+                openRestoreOutput(temporary).use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        checkCancelled()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                    }
+                }
+            }
+            synchronized(restoreCommitLock) {
+                checkCancelled()
+                if (!overwrite && destination.exists()) return false
+                if (!temporary.renameTo(destination)) throw IOException("Unable to restore ${destination.name}")
+            }
+            return true
+        } finally {
+            temporary.delete()
+        }
+    }
+
     companion object {
+        private val restoreCommitLock = Any()
         private const val TAG = "Backup"
         private const val BACKUP_FORMAT = "manga_translate_backup"
         private const val BACKUP_VERSION = 2

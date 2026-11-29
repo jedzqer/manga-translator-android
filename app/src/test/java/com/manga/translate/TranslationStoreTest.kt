@@ -8,7 +8,10 @@ import com.manga.translate.model.TranslationMetadata
 import com.manga.translate.model.TranslationResult
 import com.manga.translate.storage.TranslationStore
 import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -43,8 +46,21 @@ class TranslationStoreTest {
     fun `empty translations remove all pending bubbles from disk`() {
         withPendingPage { store, image, _ ->
             val merged = store.mergePending(image, emptyMap(), setOf(1, 2))!!
-            org.junit.Assert.assertTrue(merged.bubbles.isEmpty())
-            org.junit.Assert.assertTrue(TranslationStore().load(image)!!.bubbles.isEmpty())
+            assertTrue(merged.bubbles.isEmpty())
+            val reloaded = TranslationStore()
+            assertTrue(reloaded.load(image)!!.bubbles.isEmpty())
+            assertEquals(PageTranslationStatus.SUCCESS, reloaded.load(image)!!.metadata.status)
+            assertTrue(reloaded.isTranslatedForDisplay(image))
+        }
+    }
+
+    @Test
+    fun `refilling one bubble preserves partial status while another remains pending`() {
+        withPendingPage { store, image, base ->
+            store.mergePending(image, mapOf(1 to base.bubbles.first().withTranslationResult("译文")))
+            val reloaded = TranslationStore()
+            assertEquals(PageTranslationStatus.PARTIAL, reloaded.load(image)!!.metadata.status)
+            assertFalse(reloaded.isTranslatedForDisplay(image))
         }
     }
 
@@ -62,21 +78,28 @@ class TranslationStoreTest {
     fun `late empty response preserves concurrent manual translation and deletion`() {
         withPendingPage { store, image, base ->
             val edited = base.bubbles[0].withTranslationResult("人工译文")
-            store.save(image, base.copy(bubbles = listOf(edited)))
+            store.save(image, base.copy(
+                bubbles = listOf(edited),
+                metadata = base.metadata.copy(status = PageTranslationStatus.PARTIAL)
+            ))
             val merged = store.mergePending(
                 image, mapOf(2 to base.bubbles[1].withTranslationResult("迟到译文")), setOf(1)
             )!!
             org.junit.Assert.assertEquals(listOf(edited), merged.bubbles)
-            org.junit.Assert.assertEquals(listOf(edited), TranslationStore().load(image)!!.bubbles)
+            val reloaded = TranslationStore().load(image)!!
+            assertEquals(listOf(edited), reloaded.bubbles)
+            assertEquals(PageTranslationStatus.SUCCESS, reloaded.metadata.status)
         }
     }
 
     private fun withPendingPage(block: (TranslationStore, File, TranslationResult) -> Unit) {
         val image = File.createTempFile("pending-store", ".jpg")
         val store = TranslationStore()
-        val base = TranslationResult(image.name, 100, 100, (1..2).map {
-            BubbleTranslation.pending(it, RectF(0f, 0f, 10f, 10f), "source")
-        })
+        val base = TranslationResult(
+            image.name, 100, 100,
+            (1..2).map { BubbleTranslation.pending(it, RectF(0f, 0f, 10f, 10f), "source") },
+            TranslationMetadata(mode = TranslationMetadata.MODE_STANDARD)
+        )
         try {
             store.save(image, base)
             block(store, image, base)

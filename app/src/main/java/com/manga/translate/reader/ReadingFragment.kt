@@ -643,7 +643,6 @@ class ReadingFragment : Fragment() {
         val folder = readingSessionViewModel.state.value.currentFolder
         folderReadingMode = readingSessionViewModel.state.value.readingMode
         translationWatchJob?.cancel()
-        stopWebtoonTranslationWatcher(clearCache = false)
         emptyBubbleJob?.cancel()
         exitBubbleResizeMode()
         currentImageFile = null
@@ -683,6 +682,7 @@ class ReadingFragment : Fragment() {
         val viewport = readingSessionViewModel.state.value.viewport
         val targetIndex = (viewport?.imageIndex ?: readingSessionViewModel.state.value.index).coerceIn(0, images.lastIndex)
         scrollWebtoonTo(WebtoonScrollAnchor(targetIndex, viewport?.topOffset ?: 0))
+        startWebtoonTranslationWatcher()
     }
 
     private fun isWebtoonEditSessionActive(): Boolean {
@@ -1371,19 +1371,11 @@ class ReadingFragment : Fragment() {
                 if (!isAdded || _binding == null || folderReadingMode != FolderReadingMode.WEBTOON_SCROLL) {
                     return@collect
                 }
-                val nextPath = resolveNextImagePath(path)
-                if (isVisibleWebtoonPath(path) || (nextPath != null && isVisibleWebtoonPath(nextPath))) {
+                if (java.io.File(path).parentFile == readingSessionViewModel.state.value.currentFolder) {
                     webtoonAdapter.notifyTranslationChanged(path)
                 }
             }
         }
-    }
-
-    private fun resolveNextImagePath(path: String): String? {
-        val images = readingSessionViewModel.state.value.images.orEmpty()
-        val index = images.indexOfFirst { it.absolutePath == path }
-        if (index < 0) return null
-        return images.getOrNull(index + 1)?.absolutePath
     }
 
     private fun refreshVisibleWebtoonTranslations() {
@@ -1399,7 +1391,7 @@ class ReadingFragment : Fragment() {
         }
     }
 
-    private fun stopWebtoonTranslationWatcher(clearCache: Boolean = true) {
+    private fun stopWebtoonTranslationWatcher() {
         webtoonTranslationWatchJob?.cancel()
         webtoonTranslationWatchJob = null
         webtoonTranslationWarmJob?.cancel()
@@ -1456,15 +1448,6 @@ class ReadingFragment : Fragment() {
         if (activeWebtoonZoomHolder?.isZoomed() != true) {
             activeWebtoonZoomHolder = null
         }
-    }
-
-    private fun isVisibleWebtoonPath(path: String): Boolean {
-        val images = readingSessionViewModel.state.value.images.orEmpty()
-        if (images.isEmpty()) return false
-        val firstVisible = webtoonLayoutManager.findFirstVisibleItemPosition()
-        val lastVisible = webtoonLayoutManager.findLastVisibleItemPosition()
-        if (firstVisible == RecyclerView.NO_POSITION || lastVisible == RecyclerView.NO_POSITION) return false
-        return webtoonAdapter.imagePathsForAdapterRange(firstVisible, lastVisible).contains(path)
     }
 
     private fun startTranslationWatcher(imageFile: java.io.File) {

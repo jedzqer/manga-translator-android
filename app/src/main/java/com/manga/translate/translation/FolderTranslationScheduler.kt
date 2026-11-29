@@ -1,7 +1,6 @@
 package com.manga.translate.translation
 
 import com.manga.translate.model.PageOcrResult
-import com.manga.translate.model.PageTranslationStatus
 import com.manga.translate.model.TranslationLanguage
 import com.manga.translate.model.TranslationMetadata
 import com.manga.translate.network.LlmErrorCode
@@ -32,7 +31,7 @@ internal class FolderTranslationScheduler(
     private val pageExecutor: FolderPageTranslationExecutor,
     private val glossaryLifecycle: FolderTranslationGlossary
 ) {
-    private val resultCommitter = PageResultCommitter(translationPipeline, progressStore)
+    private val resultCommitter = PageResultCommitter(translationPipeline, progressStore, pageExecutor::refreshImages)
 
     suspend fun executePreparedStandardPages(
         pages: List<File>,
@@ -168,8 +167,9 @@ internal class FolderTranslationScheduler(
     }
 
     suspend fun executeConcurrentFullPages(
-        pages: List<PageOcrResult>,
+        pages: List<PreparedStandardPage>,
         folder: File,
+        force: Boolean,
         promptAsset: String,
         language: TranslationLanguage,
         glossary: MutableMap<String, String>,
@@ -178,10 +178,10 @@ internal class FolderTranslationScheduler(
     ): PageExecutionSummary {
         if (settingsStore.loadTranslationBatchPages() > 1) {
             return executeMergedPages(
-                pages = pages.map { it.imageFile },
-                preparedPages = pages.map { PreparedStandardPage(it.imageFile, it) },
+                pages = pages.map { it.image },
+                preparedPages = pages,
                 folder = folder,
-                force = false,
+                force = force,
                 glossaryProcessingEnabled = true,
                 promptAsset = promptAsset,
                 mode = TranslationMetadata.MODE_FULL_PAGE,
@@ -189,9 +189,9 @@ internal class FolderTranslationScheduler(
                 glossary = glossary,
                 glossaryMutex = glossaryMutex,
                 onCountUpdated = onCountUpdated
-            ) { _, page, semaphore ->
+            ) { image, page, semaphore ->
                 pageExecutor.executeFullPageWithModelErrorResolution(
-                    semaphore, folder, requireNotNull(page), promptAsset, language,
+                    semaphore, folder, image, page, force, promptAsset, language,
                     glossary, glossaryMutex
                 )
             }
@@ -215,16 +215,17 @@ internal class FolderTranslationScheduler(
                 }
             }
 
-            pages.forEachBounded(maxConcurrency) { _, page ->
+            pages.forEachBounded(maxConcurrency) { _, prepared ->
+                val image = prepared.image
                 currentCoroutineContext().ensureActive()
                 if (requestFailed.get()) {
-                    markPageAborted(folder, page.imageFile, hasFailures, requestException)
+                    markPageAborted(folder, image, hasFailures, requestException)
                     reportPageProcessed(failed = true)
                     return@forEachBounded
                 }
-                progressStore.update(folder, page.imageFile.name, PageProgressStatus.PENDING)
+                progressStore.update(folder, image.name, PageProgressStatus.PENDING)
                 if (requestFailed.get()) {
-                    markPageAborted(folder, page.imageFile, hasFailures, requestException)
+                    markPageAborted(folder, image, hasFailures, requestException)
                     reportPageProcessed(failed = true)
                     return@forEachBounded
                 }
@@ -233,7 +234,9 @@ internal class FolderTranslationScheduler(
                     pageExecutor.executeFullPageWithModelErrorResolution(
                         apiSemaphore = semaphore,
                         folder = folder,
-                        page = page,
+                        image = image,
+                        page = prepared.ocrResult,
+                        force = force,
                         promptAsset = promptAsset,
                         language = language,
                         glossary = glossary,
@@ -242,18 +245,18 @@ internal class FolderTranslationScheduler(
                 } catch (e: LlmRequestException) {
                     requestException.compareAndSet(null, e)
                     requestFailed.set(true)
-                    AppLogger.log("Library", "Full-page translation aborted for ${page.imageFile.name}", e)
+                    AppLogger.log("Library", "Full-page translation aborted for ${image.name}", e)
                     failureMessage = e.message
                     null
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
-                    AppLogger.log("Library", "Full-page translation failed for ${page.imageFile.name}", e)
+                    AppLogger.log("Library", "Full-page translation failed for ${image.name}", e)
                     failureMessage = e.message
                     null
                 }
                 val pageFailed = resultCommitter.commit(
-                    folder, page.imageFile, execution, failureMessage ?: requestException.get()?.message
+                    folder, image, execution, failureMessage ?: requestException.get()?.message
                 )
                 if (pageFailed) {
                     hasFailures.set(true)
@@ -313,7 +316,7 @@ internal class FolderTranslationScheduler(
                         val index = indices.single()
                         val prepared = preparedPages.getOrNull(index)
                         listOf(
-                            if (prepared == null) PageTranslationExecutionResult() else
+                            if (prepared == null) PageTranslationExecutionResult.Failed else
                                 executeSinglePage(pages[index], prepared.ocrResult, semaphore)
                         )
                     } else if (useVlDirectTranslate) {
@@ -330,7 +333,8 @@ internal class FolderTranslationScheduler(
                                 val outcome = outcomes?.get(position)
                                 if (outcome?.timedOut == true) throw LlmRequestException(LlmErrorCode.Timeout, pages[indices[position]].name)
                                 if (outcome?.requiresVlModel == true) throw LlmRequestException(LlmErrorCode.VlModelRequired, pages[indices[position]].name)
-                                PageTranslationExecutionResult(result = outcome?.result)
+                                outcome?.result?.let { PageTranslationExecutionResult.Replace(it) }
+                                    ?: PageTranslationExecutionResult.Failed
                             }
                         }
                     } else {
@@ -349,18 +353,12 @@ internal class FolderTranslationScheduler(
                                     )
                                 }
                                 batch.indices.map { index ->
-                                    PageTranslationExecutionResult(result = outcomes?.get(index)?.result)
+                                    outcomes?.get(index)?.result?.let { PageTranslationExecutionResult.Replace(it) }
+                                        ?: PageTranslationExecutionResult.Failed
                                 }
                             },
                             onSkipPage = {
-                                batch.map { page ->
-                                    if (mode == TranslationMetadata.MODE_STANDARD) {
-                                        pageExecutor.skipStandardImage(folder, page, language)
-                                    } else {
-                                        pageExecutor.skipFullPageImage(folder, page, promptAsset, language)
-                                    }
-                                    PageTranslationExecutionResult(recoveredFromModelError = true)
-                                }
+                                batch.map { page -> pageExecutor.skipImage(page, mode, promptAsset, language) }
                             }
                         )
                     }

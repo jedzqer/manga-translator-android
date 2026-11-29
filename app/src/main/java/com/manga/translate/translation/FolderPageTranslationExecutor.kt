@@ -63,7 +63,7 @@ internal class FolderPageTranslationExecutor(
             language,
             onlyTranslateBubbles = onlyTranslateBubbles,
         ) { }
-            ?: return PageTranslationExecutionResult()
+            ?: return PageTranslationExecutionResult.Failed
         var lastResponseException: LlmResponseException? = null
         var lastRequestException: LlmRequestException? = null
         try {
@@ -85,10 +85,7 @@ internal class FolderPageTranslationExecutor(
                     glossaryLifecycle.mergeGlossary(glossary, glossaryUsed, glossaryMutex, folder)
                 }
                 AppLogger.log("Library", "Translated ${image.name}")
-                return PageTranslationExecutionResult(
-                    result = translated.result,
-                    glossaryUsed = glossaryUsed
-                )
+                return PageTranslationExecutionResult.Replace(translated.result)
             }
         } catch (e: LlmRequestException) {
             lastRequestException = e
@@ -106,13 +103,15 @@ internal class FolderPageTranslationExecutor(
             throw lastResponseException
         }
         lastRequestException?.let { throw it }
-        return PageTranslationExecutionResult()
+        return PageTranslationExecutionResult.Failed
     }
 
 
     private suspend fun executeFullPageTranslation(
         folder: File,
-        page: PageOcrResult,
+        image: File,
+        page: PageOcrResult?,
+        force: Boolean,
         promptAsset: String,
         language: TranslationLanguage,
         glossary: MutableMap<String, String>,
@@ -121,16 +120,19 @@ internal class FolderPageTranslationExecutor(
         if (!settingsStore.load().isValid()) {
             throw LlmRequestException(LlmErrorCode.MissingApiSettings, "No configured translation provider")
         }
-        tryRefillPartial(
-            folder = folder,
-            image = page.imageFile,
-            language = language,
-            promptAsset = promptAsset,
-            translationMode = "full_page",
-            glossary = glossary,
-            glossaryMutex = glossaryMutex,
-            glossaryProcessingEnabled = true
-        )?.let { return it }
+        if (!force) {
+            tryRefillPartial(
+                folder = folder,
+                image = image,
+                language = language,
+                promptAsset = promptAsset,
+                translationMode = "full_page",
+                glossary = glossary,
+                glossaryMutex = glossaryMutex,
+                glossaryProcessingEnabled = true
+            )?.let { return it }
+        }
+        if (page == null) return PageTranslationExecutionResult.Preserve()
         var lastResponseException: LlmResponseException? = null
         var lastRequestException: LlmRequestException? = null
         try {
@@ -145,10 +147,7 @@ internal class FolderPageTranslationExecutor(
                 val glossaryUsed = translated.glossaryUsed
                 glossaryLifecycle.mergeGlossary(glossary, glossaryUsed, glossaryMutex, folder)
                 AppLogger.log("Library", "Translated ${page.imageFile.name}")
-                return PageTranslationExecutionResult(
-                    result = translated.result,
-                    glossaryUsed = glossaryUsed
-                )
+                return PageTranslationExecutionResult.Replace(translated.result)
             }
         } catch (e: LlmRequestException) {
             lastRequestException = e
@@ -166,7 +165,7 @@ internal class FolderPageTranslationExecutor(
             throw lastResponseException
         }
         lastRequestException?.let { throw it }
-        return PageTranslationExecutionResult()
+        return PageTranslationExecutionResult.Failed
     }
 
     suspend fun executeVlPageTranslation(
@@ -181,16 +180,22 @@ internal class FolderPageTranslationExecutor(
     ): PageTranslationExecutionResult {
         val existing = if (force) null else translationPipeline.loadAnyTranslation(image)
         if (existing != null && (existing.bubbles.none { it.needsTranslationRetry() } || existing.hasCrossPageBubbleGeometry())) {
-            return PageTranslationExecutionResult(result = existing)
+            return PageTranslationExecutionResult.Preserve()
         }
-        val outcome = translationPipeline.translateImageWithVl(
-            imageFile = image,
-            language = language,
-            glossary = glossaryLifecycle.snapshot(glossary, glossaryMutex),
-            glossaryProcessingEnabled = glossaryProcessingEnabled,
-            fullVisual = fullVisual,
-            baseTranslation = existing
-        )
+        val outcome = try {
+            translationPipeline.translateImageWithVl(
+                imageFile = image,
+                language = language,
+                glossary = glossaryLifecycle.snapshot(glossary, glossaryMutex),
+                glossaryProcessingEnabled = glossaryProcessingEnabled,
+                fullVisual = fullVisual,
+                baseTranslation = existing
+            )
+        } catch (e: LlmResponseException) {
+            if (existing == null) throw e
+            AppLogger.log("Library", "VL refill rejected for ${image.name}", e)
+            return PageTranslationExecutionResult.Preserve(skipped = true)
+        }
         return when {
             outcome.requiresVlModel -> {
                 ui.showToast(R.string.folder_vl_model_required)
@@ -200,11 +205,15 @@ internal class FolderPageTranslationExecutor(
                 ui.showToast(R.string.floating_translate_timeout)
                 throw LlmRequestException(LlmErrorCode.Timeout, image.name)
             }
+            outcome.changes != null -> {
+                if (glossaryProcessingEnabled) glossaryLifecycle.mergeGlossary(glossary, outcome.glossaryUsed, glossaryMutex, folder)
+                PageTranslationExecutionResult.Refill(outcome.changes)
+            }
             outcome.result != null -> {
                 if (glossaryProcessingEnabled) glossaryLifecycle.mergeGlossary(glossary, outcome.glossaryUsed, glossaryMutex, folder)
-                PageTranslationExecutionResult(result = outcome.result)
+                PageTranslationExecutionResult.Replace(outcome.result)
             }
-            else -> PageTranslationExecutionResult()
+            else -> PageTranslationExecutionResult.Failed
         }
     }
 
@@ -219,8 +228,11 @@ internal class FolderPageTranslationExecutor(
         glossaryProcessingEnabled: Boolean
     ): PageTranslationExecutionResult? {
         val existing = translationPipeline.loadAnyTranslation(image) ?: return null
-        if (existing.metadata.status != PageTranslationStatus.PARTIAL) return null
-        val preserved = PageTranslationExecutionResult(result = existing)
+        if (existing.metadata.isManual() || existing.metadata.status == PageTranslationStatus.SUCCESS) {
+            return PageTranslationExecutionResult.Preserve()
+        }
+        if (!existing.canRefillPendingBubbles()) return null
+        val preserved = PageTranslationExecutionResult.Preserve()
         val retranslator = pendingBubbleRetranslator ?: return preserved
         // Preserve existing translations even if their geometry cannot be refilled here.
         if (preferencesGateway.getReadingMode(folder) != FolderReadingMode.WEBTOON_SCROLL && existing.hasCrossPageBubbleGeometry()) {
@@ -236,14 +248,11 @@ internal class FolderPageTranslationExecutor(
                 promptAsset = promptAsset,
                 translationMode = translationMode,
                 logTag = "Library",
-                discardShortOcr = false,
                 glossaryProcessingEnabled = glossaryProcessingEnabled
             )
         } catch (e: LlmResponseException) {
             AppLogger.log("Library", "Partial refill rejected for ${image.name}", e)
-            return preserved
-        } catch (e: LlmRequestException) {
-            throw e
+            return PageTranslationExecutionResult.Preserve(skipped = true)
         } ?: return preserved
 
         val glossaryUsed: Map<String, String> =
@@ -251,29 +260,29 @@ internal class FolderPageTranslationExecutor(
         if (glossaryProcessingEnabled && glossaryUsed.isNotEmpty()) {
             glossaryLifecycle.mergeGlossary(glossary, glossaryUsed, glossaryMutex, folder)
         }
-        AppLogger.log("Library", "Partial refill applied for ${image.name}")
-        return PageTranslationExecutionResult(
-            result = outcome.translation,
-            glossaryUsed = glossaryUsed
-        )
+        return PageTranslationExecutionResult.Refill(outcome.changes)
     }
 
 
-    suspend fun skipStandardImage(
-        folder: File,
+    fun skipImage(
         page: PageOcrResult,
+        mode: String,
+        promptAsset: String,
         language: TranslationLanguage
-    ) {
+    ): PageTranslationExecutionResult.SkipIfAbsent {
         val blank = translationPipeline.buildBlankTranslationResult(
             page = page,
-            mode = TranslationMetadata.MODE_STANDARD,
-            promptAsset = STANDARD_PROMPT_ASSET,
+            mode = mode,
+            promptAsset = promptAsset,
             language = language
         )
         val skipped = blank.copy(
             metadata = blank.metadata.copy(status = PageTranslationStatus.SKIPPED)
         )
-        translationPipeline.saveResult(page.imageFile, skipped)
+        return PageTranslationExecutionResult.SkipIfAbsent(skipped)
+    }
+
+    suspend fun refreshImages(folder: File) {
         withContext(Dispatchers.Main) {
             ui.refreshImages(folder)
         }
@@ -337,10 +346,9 @@ internal class FolderPageTranslationExecutor(
                     onlyTranslateBubbles = onlyTranslateBubbles,
                 ) { }
                 if (pageToSkip != null) {
-                    skipStandardImage(folder, pageToSkip, language)
-                    PageTranslationExecutionResult(recoveredFromModelError = true)
+                    skipImage(pageToSkip, TranslationMetadata.MODE_STANDARD, STANDARD_PROMPT_ASSET, language)
                 } else {
-                    PageTranslationExecutionResult()
+                    PageTranslationExecutionResult.Failed
                 }
             }
         )
@@ -349,7 +357,9 @@ internal class FolderPageTranslationExecutor(
     suspend fun executeFullPageWithModelErrorResolution(
         apiSemaphore: Semaphore,
         folder: File,
-        page: PageOcrResult,
+        image: File,
+        page: PageOcrResult?,
+        force: Boolean,
         promptAsset: String,
         language: TranslationLanguage,
         glossary: MutableMap<String, String>,
@@ -360,7 +370,9 @@ internal class FolderPageTranslationExecutor(
             execute = {
                 executeFullPageTranslation(
                     folder = folder,
+                    image = image,
                     page = page,
+                    force = force,
                     promptAsset = promptAsset,
                     language = language,
                     glossary = glossary,
@@ -368,31 +380,10 @@ internal class FolderPageTranslationExecutor(
                 )
             },
             onSkipPage = {
-                skipFullPageImage(folder, page, promptAsset, language)
-                PageTranslationExecutionResult(recoveredFromModelError = true)
+                if (page != null) skipImage(page, TranslationMetadata.MODE_FULL_PAGE, promptAsset, language)
+                else PageTranslationExecutionResult.Preserve(skipped = true)
             }
         )
-    }
-
-    suspend fun skipFullPageImage(
-        folder: File,
-        page: PageOcrResult,
-        promptAsset: String,
-        language: TranslationLanguage
-    ) {
-        val blank = translationPipeline.buildBlankTranslationResult(
-            page = page,
-            mode = TranslationMetadata.MODE_FULL_PAGE,
-            promptAsset = promptAsset,
-            language = language
-        )
-        val skipped = blank.copy(
-            metadata = blank.metadata.copy(status = PageTranslationStatus.SKIPPED)
-        )
-        translationPipeline.saveResult(page.imageFile, skipped)
-        withContext(Dispatchers.Main) {
-            ui.refreshImages(folder)
-        }
     }
 
 }

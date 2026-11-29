@@ -110,17 +110,19 @@ internal class ImportCoordinator(
             }
             var cancelled = false
             try {
-                val importedFolder = result?.folder?.let { folder ->
-                    targetCollection?.let { collection ->
-                        repository.moveFolderToCollection(folder, collection, uniqueTarget = true)
-                            ?: run {
-                                repository.deleteFolder(folder)
-                                null
-                            }
-                    } ?: folder
+                val sourceFolder = result?.folder
+                val importedFolder = if (sourceFolder != null && targetCollection != null) {
+                    repository.moveFolderToCollection(sourceFolder, targetCollection, uniqueTarget = true)
+                } else {
+                    sourceFolder
                 }
+                val collectionMoveFailed = sourceFolder != null && importedFolder == null
+                if (collectionMoveFailed) {
+                    repository.deleteFolder(sourceFolder)
+                }
+                val importedCount = if (importedFolder != null) result?.importedCount ?: 0 else 0
                 importedFolder?.let { importedFolder ->
-                    if (result.importedCount > 0) {
+                    if (importedCount > 0) {
                         val images = repository.listImages(importedFolder)
                         preferencesGateway.autoDetectAndSetReadingMode(
                             importedFolder,
@@ -152,7 +154,6 @@ internal class ImportCoordinator(
                         }
                     }
                 }
-                val importedCount = result?.importedCount ?: 0
                 withContext(Dispatchers.Main) {
                     when {
                         result?.outOfMemory == true -> ui.showToast(R.string.import_out_of_memory)
@@ -160,7 +161,7 @@ internal class ImportCoordinator(
                         result == null -> ui.showToast(
                             if (isPdf) R.string.pdf_import_failed else R.string.cbz_import_failed
                         )
-                        importedFolder == null && importedCount > 0 -> ui.showToast(R.string.import_failed)
+                        collectionMoveFailed -> ui.showToast(R.string.import_failed)
                         importedCount <= 0 -> ui.showToast(
                             if (isPdf) R.string.pdf_import_no_images else R.string.cbz_import_no_images
                         )

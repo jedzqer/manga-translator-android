@@ -520,7 +520,7 @@ internal class TranslationPipeline(
         )
     }
 
-    suspend fun translateImageWithVl(
+    internal suspend fun translateImageWithVl(
         imageFile: File,
         language: TranslationLanguage,
         glossary: Map<String, String> = emptyMap(),
@@ -529,7 +529,7 @@ internal class TranslationPipeline(
         fullVisual: Boolean = false
     ): FolderVlTranslateOutcome = withContext(Dispatchers.Default) {
         if (baseTranslation != null && (baseTranslation.bubbles.none { it.needsTranslationRetry() } || baseTranslation.hasCrossPageBubbleGeometry())) {
-            return@withContext FolderVlTranslateOutcome(result = baseTranslation)
+            return@withContext FolderVlTranslateOutcome()
         }
         val settings = translationSettings(imageFile)
         if (!llmClient.isConfigured(settings)) return@withContext FolderVlTranslateOutcome()
@@ -545,18 +545,25 @@ internal class TranslationPipeline(
                 fullVisual = fullVisual)
             if (outcome.timedOut || outcome.requiresVlModel) return@withContext FolderVlTranslateOutcome(
                 timedOut = outcome.timedOut, requiresVlModel = outcome.requiresVlModel)
+            if (baseTranslation != null) {
+                val additions = outcome.bubbles.associateBy { it.id }
+                // This layout has one target per bubble. After ID validation, only empty translations are omitted.
+                val removedIds = layout.targets.map { it.id }.toSet() - additions.keys
+                return@withContext FolderVlTranslateOutcome(
+                    glossaryUsed = outcome.glossaryUsed,
+                    changes = PendingBubbleChanges(additions, removedIds)
+                )
+            }
             val metadata = buildTranslationMetadata(imageFile, language,
                 mode = TranslationMetadata.MODE_VL_DIRECT, promptAsset = VL_PROMPT_ASSET,
                 ocrCacheMode = "", translationStyle = requireNotNull(settings.translationStyle))
-            val merged = baseTranslation?.let { mergeVlTargetResults(it.bubbles, layout.targets, outcome.bubbles) }
-                ?: outcome.bubbles
-            val result = baseTranslation?.copy(bubbles = merged) ?: TranslationResult(imageFile.name, source.width, source.height, merged, metadata)
+            val result = TranslationResult(imageFile.name, source.width, source.height, outcome.bubbles, metadata)
             FolderVlTranslateOutcome(result = result.copy(metadata = result.metadata.copy(status = result.deriveStatus())),
                 glossaryUsed = outcome.glossaryUsed)
         }
     }
 
-    suspend fun translateImagesWithVl(
+    internal suspend fun translateImagesWithVl(
         images: List<File>,
         language: TranslationLanguage,
         glossary: Map<String, String>,
@@ -614,6 +621,12 @@ internal class TranslationPipeline(
     fun loadAnyTranslation(imageFile: File): TranslationResult? {
         return store.load(imageFile)
     }
+
+    internal fun mergePendingResult(imageFile: File, changes: PendingBubbleChanges): TranslationResult? =
+        store.mergePending(imageFile, changes.additions, changes.removedIds)
+
+    internal fun saveResultIfAbsent(imageFile: File, result: TranslationResult): Boolean =
+        store.saveIfAbsent(imageFile, result)
 
     fun saveResult(imageFile: File, result: TranslationResult): File {
         val trace = PerformanceTrace(
@@ -946,9 +959,10 @@ internal fun PageOcrResult.withRecognizedTextBubblesOnly(logTag: String? = null)
     return copy(bubbles = filtered)
 }
 
-data class FolderVlTranslateOutcome(
+internal data class FolderVlTranslateOutcome(
     val glossaryUsed: Map<String, String> = emptyMap(),
     val result: TranslationResult? = null,
+    val changes: PendingBubbleChanges? = null,
     val timedOut: Boolean = false,
     val requiresVlModel: Boolean = false
 )

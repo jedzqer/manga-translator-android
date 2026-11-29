@@ -208,8 +208,8 @@ class BubbleTextRecognizer(
                         detectLines = {
                             val detector = engineRegistry.getEnglishLineDetector(logTag)
                             if (language == TranslationLanguage.JA_TO_ZH) {
-                                detectJapaneseTextLines(crop) { detector?.detectLines(it) }
-                            } else detector?.detectLines(crop)
+                                detectJapaneseTextLines(crop) { detector?.detectLinesOrThrow(it) }
+                            } else detector?.detectLinesOrThrow(crop)
                         })
                 } catch (e: CancellationException) {
                     throw e
@@ -230,9 +230,9 @@ class BubbleTextRecognizer(
                         detectLines = {
                             val detector = engineRegistry.getEnglishLineDetector(logTag)
                             if (language == TranslationLanguage.JA_TO_ZH) {
-                                detectJapaneseTextLines(crop) { detector?.detectLines(it) }
+                                detectJapaneseTextLines(crop) { detector?.detectLinesOrThrow(it) }
                             } else {
-                                detector?.detectLines(crop)
+                                detector?.detectLinesOrThrow(crop)
                             }
                         }
                     )

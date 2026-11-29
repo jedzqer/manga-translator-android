@@ -21,6 +21,7 @@ import androidx.core.graphics.withTranslation
 import com.manga.translate.model.BubbleSource
 import com.manga.translate.model.BubbleTranslation
 import com.manga.translate.model.TranslationResult
+import com.manga.translate.rendering.FreeTextBackground
 import com.manga.translate.rendering.FreeTextInpaint
 import com.manga.translate.rendering.BubbleColorSampler
 import com.manga.translate.rendering.BubbleFontResolver
@@ -168,6 +169,7 @@ class FloatingTranslationView @JvmOverloads constructor(
     private val repairJobs = mutableMapOf<BubbleIdentity, Job>()
     private val repairPatches = mutableMapOf<BubbleIdentity, FreeTextInpaint.Patch?>()
     private val bubbleColorJobs = mutableMapOf<BubbleIdentity, Job>()
+    private val previewSemaphore = Semaphore(2)
     private val bubbleColorSemaphore = Semaphore(2)
     private var bubbleColorGeneration = 0
     private var viewJob = SupervisorJob()
@@ -1095,14 +1097,15 @@ class FloatingTranslationView @JvmOverloads constructor(
             imageHeight
         )
         var repairPatch: FreeTextInpaint.Patch? = null
-        if (bubble.source.isFreeBubble && bubbleRenderSettings.autoAdaptFreeBubbleColor) {
+        val adaptTextBackground = bubble.source.isFreeBubble && bubbleRenderSettings.autoAdaptFreeBubbleColor
+        if (adaptTextBackground) {
             if (opacityAlpha > 0) {
                 resolveRepairPatch(bubble, offset)?.let { patch ->
                     repairPatch = patch
                     canvas.withClip(drawPath) { patch.draw(this, displayRect, opacityAlpha) }
                 }
             }
-            if (editMode && repairPatches[bubbleIdentity(bubble)] == null && !bubble.hasDisplayText()) {
+            if (editMode && repairPatches[bubbleIdentity(bubble)]?.bitmap == null && !bubble.hasDisplayText()) {
                 canvas.drawPath(drawPath, previewStrokePaint)
             }
         } else {
@@ -1115,7 +1118,7 @@ class FloatingTranslationView @JvmOverloads constructor(
             val textFillPercent = if (bubble.source == BubbleSource.TEXT_DETECTOR)
                 bubbleRenderSettings.freeBubbleTextFillPercent else bubbleRenderSettings.textFillPercent
             drawTextInRect(this, bubble.text, textRect, textFillPercent, startFromTop,
-                repairPatch)
+                repairPatch, if (adaptTextBackground) opacityAlpha else 0)
         }
     }
 
@@ -1353,18 +1356,31 @@ class FloatingTranslationView @JvmOverloads constructor(
         )
         if (repairRegions[identity] == region) return repairPatches[identity]
         val bitmap = sourceBitmap
-        val file = sourceImageFile
+        // Whole-page bitmaps already contain the exact pixels. Segments and sampled
+        // pages still need the original file for normalized page coordinates.
+        val file = sourceImageFile.takeUnless {
+            bitmap != null && !bitmap.isRecycled && bitmap.width == imageWidth && bitmap.height == imageHeight
+        }
         if (bitmap == null && file == null) return null
         repairRegions[identity] = region
         repairJobs.remove(identity)?.cancel()
         repairPatches.remove(identity)
         repairJobs[identity] = viewScope.launch {
+            val preview = previewSemaphore.withPermit {
+                withContext(Dispatchers.Default) { FreeTextInpaint.preview(bitmap, file, region) }
+            }
+            if (preview != null) {
+                repairPatches[identity] = preview
+                requestFullRedraw()
+            }
             val patch = bubbleColorSemaphore.withPermit {
                 withContext(Dispatchers.Default) { FreeTextInpaint.create(context, bitmap, file, region) }
             }
             repairJobs.remove(identity)
-            repairPatches[identity] = patch
-            requestFullRedraw()
+            if (patch != null) {
+                repairPatches[identity] = patch
+                requestFullRedraw()
+            }
         }
         return null
     }
@@ -1478,7 +1494,8 @@ class FloatingTranslationView @JvmOverloads constructor(
         rect: RectF,
         textFillPercent: Int,
         startFromTop: Boolean,
-        freeTextPatch: FreeTextInpaint.Patch?
+        freeTextPatch: FreeTextInpaint.Patch?,
+        backingAlpha: Int
     ) {
         if (verticalLayoutEnabled) {
             canvas.withClip(rect) {
@@ -1490,8 +1507,7 @@ class FloatingTranslationView @JvmOverloads constructor(
                     basePaint = textPaint
                 )
                 val draw = { VerticalTextRenderer.draw(this, rect, layout.paint, layout.layout, startFromTop) }
-                if (freeTextPatch == null) draw()
-                else freeTextPatch.drawText(displayRect, 0f, 0f, layout.paint, fillPaint.alpha, draw)
+                FreeTextBackground.draw(freeTextPatch, displayRect, 0f, 0f, layout.paint, backingAlpha, draw)
             }
         } else {
             val layout = textLayoutCache.horizontal(
@@ -1508,8 +1524,7 @@ class FloatingTranslationView @JvmOverloads constructor(
             canvas.withClip(rect) {
                 withTranslation(left, top) {
                     val draw = { layout.layout.draw(this) }
-                    if (freeTextPatch == null) draw()
-                    else freeTextPatch.drawText(displayRect, left, top, layout.paint, fillPaint.alpha, draw)
+                    FreeTextBackground.draw(freeTextPatch, displayRect, left, top, layout.paint, backingAlpha, draw)
                 }
             }
         }

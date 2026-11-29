@@ -102,10 +102,8 @@ class LlmClient(
                 composition = { TextUsageCalibration.Composition(names.isNotEmpty(), !synopsis.isNullOrEmpty()) },
                 buildUser = { batch -> payloadBuilder.buildBubbleItemsUserPayload(
                     batch.flatMap { grouped.getValue(it.sourceId) }, names, synopsis) },
-                parse = { content, batch -> validateTextBubbleIds(
-                    responseParser.parseBubbleTranslationContent(content,
-                        batch.flatMap { grouped.getValue(it.sourceId) }.map { it.id }),
-                    batch.flatMap { grouped.getValue(it.sourceId) }.map { it.id }, content) },
+                parse = { content, batch -> responseParser.parseBubbleTranslationContent(
+                    content, batch.flatMap { grouped.getValue(it.sourceId) }.map { it.id }) },
                 minimumOutput = { batch -> 12 + batch.sumOf { grouped.getValue(it.sourceId).size } * 8 },
                 onSuccess = { result ->
                     if (glossaryProcessingEnabled) result.glossaryUsed.forEach { (key, value) ->
@@ -152,20 +150,10 @@ class LlmClient(
                 currentCoroutineContext().ensureActive()
                 synopsis?.commit(sourceIds, requireNotNull(summary))
                 names.putAll(fresh)
+                names.putAll(glossary)
                 additions.putAll(fresh)
             })
         additions
-    }
-
-    private fun validateTextBubbleIds(
-        result: LlmBubbleTranslationResult, requested: List<Int>, content: String
-    ): LlmBubbleTranslationResult {
-        val returned = result.items.map { it.id }
-        if (returned.size != returned.toSet().size || returned.toSet() != requested.toSet()) {
-            throw LlmResponseException(LlmErrorCode.MissingTranslationItems,
-                "Requested IDs do not exactly match response IDs. response=${content.take(600)}")
-        }
-        return result
     }
 
     private suspend fun <T> runBudgetedText(

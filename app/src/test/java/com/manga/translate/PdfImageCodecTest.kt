@@ -1,7 +1,6 @@
 package com.manga.translate
 
 import android.graphics.Bitmap
-import android.net.Uri
 import androidx.core.graphics.createBitmap
 import androidx.test.core.app.ApplicationProvider
 import com.manga.translate.platform.PdfImageCodec
@@ -114,11 +113,7 @@ class PdfImageCodecTest {
                 document.save(pdfFile)
             }
 
-            val extractor = PdfOriginalImageExtractor.open(
-                context = context,
-                contentResolver = context.contentResolver,
-                uri = Uri.fromFile(pdfFile)
-            )
+            val extractor = PdfOriginalImageExtractor.open(context, pdfFile)
 
             assertNotNull(extractor)
             extractor!!.use {

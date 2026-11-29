@@ -163,10 +163,12 @@ class BubbleRenderer(context: Context) {
                     shrinkPercent = resolveBubbleShrinkPercent(bubble)
                 )
                 val patch = if (bubble.source.isFreeBubble && useAutoAdaptColor && opacityAlpha > 0) {
-                    FreeTextInpaint.create(appContext, samplingBitmap, null, RectF(
+                    val region = RectF(
                         bubble.rect.left * scaleX / output.width, bubble.rect.top * scaleY / output.height,
                         bubble.rect.right * scaleX / output.width, bubble.rect.bottom * scaleY / output.height
-                    ))
+                    )
+                    FreeTextInpaint.create(appContext, samplingBitmap, null, region)
+                        ?: FreeTextInpaint.preview(samplingBitmap, null, region)
                 } else null
                 try {
                     patch?.let {
@@ -251,6 +253,7 @@ class BubbleRenderer(context: Context) {
             verticalLayoutEnabled,
             startFromTop,
             freeTextPatch,
+            if (fillBackground) 0 else fillPaint.alpha,
             pageBounds
         )
     }
@@ -263,6 +266,7 @@ class BubbleRenderer(context: Context) {
         verticalLayoutEnabled: Boolean,
         startFromTop: Boolean,
         freeTextPatch: FreeTextInpaint.Patch?,
+        backingAlpha: Int,
         pageBounds: RectF
     ) {
         val width = rect.width().toInt().coerceAtLeast(1)
@@ -271,8 +275,7 @@ class BubbleRenderer(context: Context) {
             val prepared = BubbleTextLayoutPreparer.vertical(rawText, width, height, textFillPercent, textPaint)
             canvas.withClip(rect) {
                 val draw = { VerticalTextRenderer.draw(this, rect, prepared.paint, prepared.layout, startFromTop) }
-                if (freeTextPatch == null) draw()
-                else freeTextPatch.drawText(pageBounds, 0f, 0f, prepared.paint, fillPaint.alpha, draw)
+                FreeTextBackground.draw(freeTextPatch, pageBounds, 0f, 0f, prepared.paint, backingAlpha, draw)
             }
         } else {
             val prepared = BubbleTextLayoutPreparer.horizontal(
@@ -284,8 +287,7 @@ class BubbleRenderer(context: Context) {
             canvas.withClip(rect) {
                 withTranslation(left, top) {
                     val draw = { layout.draw(this) }
-                    if (freeTextPatch == null) draw()
-                    else freeTextPatch.drawText(pageBounds, left, top, prepared.paint, fillPaint.alpha, draw)
+                    FreeTextBackground.draw(freeTextPatch, pageBounds, left, top, prepared.paint, backingAlpha, draw)
                 }
             }
         }

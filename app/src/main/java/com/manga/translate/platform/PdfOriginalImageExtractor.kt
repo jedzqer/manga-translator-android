@@ -1,11 +1,8 @@
 package com.manga.translate.platform
 
-import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.net.Uri
-import android.os.ParcelFileDescriptor
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.contentstream.operator.Operator
 import com.tom_roush.pdfbox.contentstream.operator.OperatorName
@@ -30,12 +27,9 @@ import kotlin.math.abs
 
 /** Extracts full-page scan images without rasterizing them at an arbitrary PDF DPI. */
 internal class PdfOriginalImageExtractor private constructor(
-    private val sourceFile: File,
+    private val sourceBytes: Long,
     private val document: PDDocument
 ) : Closeable {
-
-    fun openRendererDescriptor(): ParcelFileDescriptor =
-        ParcelFileDescriptor.open(sourceFile, ParcelFileDescriptor.MODE_READ_ONLY)
 
     suspend fun estimatePagePeakBytes(pageIndex: Int, size: PdfImageCodec.ImportPageSize): Long {
         currentCoroutineContext().ensureActive()
@@ -44,14 +38,14 @@ internal class PdfOriginalImageExtractor private constructor(
             val image = findFullPageImage(page)
             if (image != null && canCopyOriginalJpeg(image)) {
                 // Stream copying a scan does not allocate a bitmap at its source resolution.
-                PdfImportMemoryEstimator.withOverhead(0, sourceFile.length())
+                PdfImportMemoryEstimator.withOverhead(0, sourceBytes)
             } else {
-                val rendered = PdfImportMemoryEstimator.estimatePage(page, size, sourceFile.length())
+                val rendered = PdfImportMemoryEstimator.estimatePage(page, size, sourceBytes)
                 if (image == null) rendered else maxOf(rendered,
                     PdfImportMemoryEstimator.withOverhead(
                         DeviceResourcePolicy.saturatingMultiply(
                             DeviceResourcePolicy.estimateBitmapBytes(image.width, image.height), 3
-                        ), sourceFile.length()
+                        ), sourceBytes
                     )
                 )
             }
@@ -59,7 +53,7 @@ internal class PdfOriginalImageExtractor private constructor(
             throw error
         } catch (error: Exception) {
             AppLogger.log("PdfImageCodec", "PDF image memory inspection unavailable on page ${pageIndex + 1}", error)
-            PdfImportMemoryEstimator.renderBytes(size, documentBytes = sourceFile.length())
+            PdfImportMemoryEstimator.renderBytes(size, documentBytes = sourceBytes)
         }
     }
 
@@ -117,7 +111,6 @@ internal class PdfOriginalImageExtractor private constructor(
 
     override fun close() {
         runCatching { document.close() }
-        sourceFile.delete()
     }
 
     companion object {
@@ -125,38 +118,19 @@ internal class PdfOriginalImageExtractor private constructor(
         private const val FULL_PAGE_TOLERANCE = 0.01f
         private const val IMPORT_FILE_NAME_WIDTH = 4
 
-        suspend fun open(
-            context: Context,
-            contentResolver: ContentResolver,
-            uri: Uri
-        ): PdfOriginalImageExtractor? {
-            val sourceFile = File.createTempFile("pdf_import_", ".pdf", context.cacheDir)
+        fun open(context: Context, sourceFile: File): PdfOriginalImageExtractor? {
             return try {
-                contentResolver.openInputStream(uri)?.use { input ->
-                    FileOutputStream(sourceFile).use { output ->
-                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                        while (true) {
-                            currentCoroutineContext().ensureActive()
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            output.write(buffer, 0, read)
-                        }
-                    }
-                } ?: return null.also { sourceFile.delete() }
                 PDFBoxResourceLoader.init(context.applicationContext)
                 val memoryUsage = MemoryUsageSetting.setupMixed(PDFBOX_MAIN_MEMORY_BYTES)
                     .setTempDir(context.cacheDir)
-                PdfOriginalImageExtractor(sourceFile, PDDocument.load(sourceFile, memoryUsage))
+                PdfOriginalImageExtractor(sourceFile.length(), PDDocument.load(sourceFile, memoryUsage))
             } catch (error: CancellationException) {
-                sourceFile.delete()
                 throw error
             } catch (error: Exception) {
                 AppLogger.log("PdfImageCodec", "PDF structure parsing unavailable; using renderer", error)
-                sourceFile.delete()
                 null
             } catch (error: OutOfMemoryError) {
                 AppLogger.log("PdfImageCodec", "PDF structure parsing ran out of memory; using renderer", error)
-                sourceFile.delete()
                 null
             }
         }

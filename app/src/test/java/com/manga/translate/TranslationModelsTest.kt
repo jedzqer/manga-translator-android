@@ -207,6 +207,21 @@ class TranslationModelsTest {
     }
 
     @Test
+    fun `dragging a bubble entirely onto the next page projects its live rectangle and contour`() {
+        val bubble = BubbleTranslation.translated(
+            id = 7,
+            rect = RectF(100f, 800f, 300f, 900f),
+            translatedText = "text",
+            maskContour = floatArrayOf(0.1f, 0.8f, 0.3f, 0.9f)
+        )
+        val page = TranslationResult("first.jpg", 1000, 1000, listOf(bubble))
+        val moved = projectPreviousSpillBubbles(page, "first.jpg", 500, 400, mapOf(7 to (20f to 300f))).single()
+        assertEquals(RectF(60f, 50f, 160f, 100f), moved.rect)
+        assertArrayEquals(floatArrayOf(0.12f, 0.125f, 0.32f, 0.25f), moved.maskContour, 0.0001f)
+        assertTrue(projectPreviousSpillBubbles(page, "first.jpg", 500, 400).isEmpty())
+    }
+
+    @Test
     fun `webtoon spill contour renders in the destination page without changing the original`() {
         val contour = floatArrayOf(0.1f, 0.9375f, 0.3f, 0.9375f, 0.3f, 1.1875f, 0.1f, 1.1875f)
         val originalContour = contour.copyOf()

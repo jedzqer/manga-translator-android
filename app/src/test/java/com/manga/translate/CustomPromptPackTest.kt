@@ -72,6 +72,38 @@ class CustomPromptPackTest {
         }
     }
 
+    @Test fun fullPackRoundTripsACompactDraftAtTheUtf8ByteLimit() {
+        val ctx = localized("en")
+        val first = assets.first()
+        val text = JSONObject(store.builtIn(ctx, first))
+            .put("_说明", "Draft documentation")
+            .put("system_prompt", "翻訳")
+        val base = text.toString().replace("\\/", "/").toByteArray().size
+        val slashContent = "翻訳" + "/".repeat(CustomPromptStore.MAX_BYTES - base)
+        val draft = text.put("system_prompt", slashContent).toString().replace("\\/", "/")
+        assertEquals(CustomPromptStore.MAX_BYTES, draft.toByteArray().size)
+
+        val pack = store.exportPack(ctx, mapOf(first to draft))
+        ZipInputStream(pack.inputStream()).use { zip ->
+            for (asset in assets) {
+                assertEquals(asset.substringAfterLast('/'), zip.nextEntry.name)
+                val bytes = zip.readBytes()
+                assertTrue(bytes.size <= CustomPromptStore.MAX_BYTES)
+                if (asset == first) assertArrayEquals(draft.toByteArray(), bytes)
+            }
+            assertNull(zip.nextEntry)
+        }
+
+        val imported = store.importPack(ctx, pack.inputStream())
+        assertEquals(assets.toSet(), imported.keys)
+        assertEquals("Draft documentation", JSONObject(imported.getValue(first)).getString("_说明"))
+        val saved = JSONObject(store.read(ctx, first))
+        assertFalse(saved.has("_说明"))
+        assertEquals(slashContent, saved.getString("system_prompt"))
+        val secondImport = store.importPack(ctx, store.exportPack(ctx).inputStream())
+        assertEquals(slashContent, JSONObject(secondImport.getValue(first)).getString("system_prompt"))
+    }
+
     @Test fun exportUsesSavedOverridesAndBuiltInsAndRejectsInvalidDrafts() {
         val ctx = localized("pt-BR")
         val first = assets.first()

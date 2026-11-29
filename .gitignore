@@ -6,6 +6,9 @@ build/
 # Machine-local configuration (SDK paths etc.)
 local.properties
 
+# Machine-local Android SDK / emulator mapping (symlinked, not tracked)
+.android/
+
 # APK / AAB outputs
 *.apk
 *.ap_

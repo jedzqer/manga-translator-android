@@ -186,6 +186,18 @@ class TranslationStore(displayCacheDirectory: File? = null) {
         return kotlinx.coroutines.runBlocking { lock.withLock { saveLocked(imageFile, result, jsonFile) } }
     }
 
+    internal fun saveIfAbsent(imageFile: File, result: TranslationResult): Boolean {
+        val jsonFile = translationFileFor(imageFile)
+        val lock = writeLocks.computeIfAbsent(jsonFile.absoluteFile.path) { kotlinx.coroutines.sync.Mutex() }
+        return kotlinx.coroutines.runBlocking {
+            lock.withLock {
+                if (jsonFile.exists()) return@withLock false
+                saveLocked(imageFile, result, jsonFile)
+                true
+            }
+        }
+    }
+
     private fun saveLocked(imageFile: File, result: TranslationResult, jsonFile: File): File {
         val metadata = normalizeMetadata(imageFile, result.metadata)
         val persistedStatus = if (metadata.status == PageTranslationStatus.UNKNOWN) {
@@ -266,7 +278,11 @@ class TranslationStore(displayCacheDirectory: File? = null) {
                     val addition = additions[bubble.id]
                     if (addition != null) bubble.withContentFrom(addition) else bubble
                 }
-                saveLocked(imageFile, latest.copy(bubbles = merged), jsonFile)
+                val updated = latest.copy(bubbles = merged)
+                val status = updated.deriveStatus()
+                if (merged == latest.bubbles && status == latest.metadata.status) return@withLock latest
+                val result = updated.copy(metadata = updated.metadata.copy(status = status))
+                saveLocked(imageFile, result, jsonFile)
                 load(imageFile)
             }
         }

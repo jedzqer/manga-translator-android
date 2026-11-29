@@ -23,9 +23,22 @@
 推荐环境变量：
 
 ```bash
-export ANDROID_HOME=/home/jed/Android
+export ANDROID_HOME=<本机 Android SDK 路径>
 export PATH=$PATH:$ANDROID_HOME/platform-tools
 ```
+
+本机低版本兼容性测试使用 Android 9（API 28、x86_64）模拟器 `manga_api28`。模拟器、系统镜像和 AVD 数据通过本机软链接映射到仓库根目录的 `.android/api28/`（该目录被 git 忽略，不入库）。以下命令在仓库根目录执行：
+
+```bash
+api28_sdk="$PWD/.android/api28"
+env ANDROID_HOME="$api28_sdk" ANDROID_SDK_ROOT="$api28_sdk" \
+  ANDROID_AVD_HOME="$api28_sdk/avd" ANDROID_USER_HOME="$api28_sdk/user" \
+  ANDROID_EMULATOR_HOME="$api28_sdk/user" ANDROID_TMP="$api28_sdk/tmp" \
+  TMPDIR="$api28_sdk/tmp" "$api28_sdk/emulator/emulator" \
+  -avd manga_api28 -port 5556 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader
+```
+
+通过 `adb -s emulator-5556 shell getprop sys.boot_completed` 检查启动状态，返回 `1` 后可运行测试。常规 APK 含 arm64-v8a 原生库，涉及原生推理的验证使用 arm64 设备。
 
 所有构建操作必须使用 Gradle Wrapper：
 
@@ -142,7 +155,7 @@ export PATH=$PATH:$ANDROID_HOME/platform-tools
 
 ### 阅读与渲染
 
-- 阅读器和导出共用 `FreeTextInpaint`。启用「自动适配背景」时，对游离文字和手动框当前位置的原图裁片生成笔画蒙版并用 Telea 修补。大范围选区复用共享文字行检测器，只修补落在文字行内的完整笔画，保留延伸到行外的轮廓。修补层沿用游离文本背景透明度；补丁等待期间或不可用时显示原背景。阅读器在观看和编辑时后台生成补丁，裁切在气泡路径内显示。新建、移动或调整大小后按当前区域重新计算。
+- 阅读器和导出共用 `FreeTextInpaint`。启用「自动适配背景」时，对游离文字和手动框当前位置的原图裁片生成笔画蒙版并用 Telea 修补。大范围选区复用共享文字行检测器，只修补落在文字行内的完整笔画，保留延伸到行外的轮廓。修补层和译文字形衬底沿用背景透明度。衬底从修补后的局部画面缩采样并做高斯模糊；等待修补或修补失败时使用原图取色并加宽字形衬底，取色前按译文字色提供对比衬底。阅读器在观看和编辑时后台生成补丁，裁切在气泡路径内显示。新建、移动或调整大小后按当前区域重新计算。
 
 - PDF 导入优先直接提取完整单图页；无法直提的超长竖页按横向清晰度确定渲染比例，顺序渲染为有界高度的独立图片。每片渲染单独打开并关闭 PdfRenderer.Page，在编码前释放页级原图解码缓存，文档继续复用；不得跨片持有页面导致 native 缓存累积。内存预估只读图片结构及变换，按单片涉及的原图解码、目标位图、编码和文档余量估算新增工作内存；直拷 JPEG 不按整图解码计费。该预估不是进程 PSS 的精确值或上限。分片共享页面变换并保持顺序，已有导入文件及译文不自动替换。
 - 阅读页面通过普通 `ImageView` 显示整图解码结果，优先使用 `ARGB_8888`；长图和高分辨率页面同样按尺寸与像素预算采样，不返回无内容的占位 drawable。图片矩阵、滚动和缩放手势由阅读层统一管理，显示坐标与源图坐标按实际采样尺寸映射。

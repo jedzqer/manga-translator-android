@@ -246,19 +246,30 @@ class VlPageTranslationTest {
         } finally { source.recycle(); result.recycle() }
     }
 
-    @Test fun `structured image rejects invalid ID sets and invalid translation fields`() {
+    @Test fun `structured text and image share strict ID and translation validation`() {
         val parser = ResponseParser()
+        val parsers = listOf(parser::parseImageItemsContent, parser::parseBubbleTranslationContent)
         for (body in listOf(
             """{"items":[{"id":1,"translation":"x"},{"id":1,"translation":"y"}]}""",
             """{"items":[{"id":2,"translation":"x"}]}""",
             """{"items":[]}""", """{"items":[{"id":1,"text":"source"}]}""",
             """{"items":[{"id":1,"translation":null}]}""",
+            """{"items":[{"id":1,"translation":42}]}""",
+            """{"items":[{"id":1,"translation":"  "}]}""",
             """{"items":[{"id":1.5,"translation":"x"}]}""",
+            """{"items":[{"translation":"x"}]}""",
             """{"items":[{"id":1,"translation":"x"},{}]}"""
-        )) assertThrows(LlmResponseException::class.java) { parser.parseImageItemsContent(body, listOf(1)) }
-        val valid = parser.parseImageItemsContent("""{"items":[{"id":2,"translatedText":"原文"},{"id":1,"translation":""}]}""", listOf(1, 2))
-        assertEquals(listOf(2, 1), valid.items.map { it.id })
-        assertEquals("", valid.items.last().translation)
+        )) for (parse in parsers) {
+            assertThrows(LlmResponseException::class.java) { parse(body, listOf(1)) }
+        }
+        for (parse in parsers) {
+            val valid = parse("""{"items":[{"id":2,"translatedText":"原文"},{"id":1,"translation":""}]}""", listOf(1, 2))
+            assertEquals(listOf(2, 1), valid.items.map { it.id })
+            assertEquals(listOf("原文", ""), valid.items.map { it.translation })
+        }
+        assertThrows(LlmResponseException::class.java) {
+            parser.parseBubbleTranslationContent("""{"translation":"missing ID"}""", listOf(1))
+        }
     }
 
     @Test fun `whole page cache is exact and glossary requests bypass it`() = runBlocking {

@@ -24,6 +24,118 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ReaderInpaintDeviceTest {
     @Test
+    fun previewFiltersFineLinesAndKeepsLocalBackgroundColors() {
+        val source = Bitmap.createBitmap(192, 80, Bitmap.Config.ARGB_8888)
+        for (x in 0 until source.width) for (y in 0 until source.height) {
+            val level = if (x % 4 < 2) 200 else 40
+            source.setPixel(x, y, if (x < 96) Color.rgb(level, level, 30) else Color.rgb(30, level, level))
+        }
+        val patch = requireNotNull(FreeTextInpaint.preview(source, null, RectF(0f, 0f, 1f, 1f)))
+        try {
+            val field = patch.samplingBitmap
+            for (x in 0 until field.width) {
+                val color = field.getPixel(x, field.height / 2)
+                assertTrue("Residual stripe at $x", Color.green(color) in 116..124)
+                if (x < field.width / 4) assertTrue(Color.red(color) > Color.blue(color) + 60)
+                if (x >= 3 * field.width / 4) assertTrue(Color.blue(color) > Color.red(color) + 60)
+            }
+        } finally {
+            patch.samplingBitmap.recycle()
+            source.recycle()
+        }
+    }
+
+    @Test
+    fun repairsWhiteLetterCoresOnToneWithoutErasingNearbyArtwork() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val page = Bitmap.createBitmap(90, 90, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(page)
+        canvas.drawColor(Color.rgb(170, 170, 170))
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.color = Color.GRAY
+        for (y in 0 until 90 step 4) for (x in 0 until 90 step 4) {
+            canvas.drawCircle(x.toFloat(), y.toFloat(), 1f, paint)
+        }
+        paint.color = Color.BLACK
+        canvas.drawRect(0f, 65f, 90f, 69f, paint)
+        paint.textSize = 34f
+        paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 5f
+        canvas.drawText("HI", 22f, 51f, paint)
+        paint.style = Paint.Style.FILL
+        paint.color = Color.WHITE
+        canvas.drawText("HI", 22f, 51f, paint)
+        val patch = requireNotNull(FreeTextInpaint.create(context, page, null, RectF(.1f, .1f, .9f, .72f)))
+        try {
+            val repaired = page.copy(Bitmap.Config.ARGB_8888, true)
+            patch.draw(Canvas(repaired), RectF(0f, 0f, 90f, 90f), 255)
+            var brightBefore = 0
+            var brightAfter = 0
+            for (y in 22..56) for (x in 15..68) {
+                if (Color.red(page.getPixel(x, y)) > 225) brightBefore++
+                if (Color.red(repaired.getPixel(x, y)) > 225) brightAfter++
+            }
+            assertTrue("White core remaining: $brightAfter / $brightBefore",
+                brightBefore > 100 && brightAfter < brightBefore / 8)
+            for (x in 0 until 90) assertEquals(page.getPixel(x, 66), repaired.getPixel(x, 66))
+            repaired.recycle()
+        } finally {
+            patch.bitmap?.recycle()
+            patch.samplingBitmap.recycle()
+            page.recycle()
+        }
+    }
+
+    @Test
+    fun removesColoredOutlineAndPreservesNearbyArtwork() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val source = Bitmap.createBitmap(100, 90, Bitmap.Config.ARGB_8888)
+        val background = Color.rgb(198, 198, 198)
+        // The yellow outline has almost the same luminance as the gray page.
+        val outline = Color.rgb(255, 205, 0)
+        val lettering = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            textSize = 30f
+            strokeJoin = Paint.Join.ROUND
+        }
+        val canvas = Canvas(source)
+        canvas.drawColor(background)
+        lettering.color = outline
+        lettering.style = Paint.Style.STROKE
+        lettering.strokeWidth = 6f
+        canvas.drawText("HI", 27f, 54f, lettering)
+        // Same-color effect line entering the selection from the side.
+        lettering.style = Paint.Style.FILL
+        canvas.drawRect(0f, 36f, 24f, 38f, lettering)
+        // A second contour actually touches a dark stroke and extends out of the box.
+        canvas.drawRect(69f, 36f, 100f, 39f, lettering)
+        lettering.color = Color.BLACK
+        canvas.drawRect(70f, 32f, 74f, 47f, lettering)
+        canvas.drawText("HI", 27f, 54f, lettering)
+        val repaired = source.copy(Bitmap.Config.ARGB_8888, true)
+        val region = RectF(.08f, .14f, .92f, .82f)
+        val patch = requireNotNull(FreeTextInpaint.create(context, source, null, region))
+        try {
+            patch.draw(Canvas(repaired), RectF(0f, 0f, 100f, 90f), 255)
+            var before = 0
+            var after = 0
+            for (y in 27..60) for (x in 25..65) {
+                if (Color.blue(source.getPixel(x, y)) < 160) before++
+                if (Color.blue(repaired.getPixel(x, y)) < 160) after++
+            }
+            assertTrue("Outlined ink remaining: $after / $before", before > 100 && after < before / 10)
+            for (x in 0..23) assertEquals("Effect at x=$x", outline, repaired.getPixel(x, 36))
+            for (x in 77..99) assertEquals("Joined contour at x=$x", outline, repaired.getPixel(x, 37))
+        } finally {
+            patch.bitmap?.recycle()
+            patch.samplingBitmap.recycle()
+            repaired.recycle()
+            source.recycle()
+        }
+    }
+
+    @Test
     fun oversizedSelectionErasesCaptionAndPreservesCrossingLines() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val source = Bitmap.createBitmap(500, 400, Bitmap.Config.ARGB_8888)
@@ -50,7 +162,8 @@ class ReaderInpaintDeviceTest {
             }
             assertTrue("Caption ink remaining: $inkAfter / $inkBefore", inkAfter < inkBefore / 10)
         } finally {
-            patch.bitmap.recycle()
+            requireNotNull(patch.bitmap).recycle()
+            patch.samplingBitmap.recycle()
             repaired.recycle()
             source.recycle()
         }

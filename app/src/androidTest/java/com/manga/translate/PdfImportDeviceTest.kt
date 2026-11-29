@@ -1,11 +1,30 @@
 package com.manga.translate
 
+import android.Manifest
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
+import android.text.format.Formatter
+import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.graphics.createBitmap
+import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import com.manga.translate.app.MainActivity
+import com.manga.translate.di.appContainer
+import com.manga.translate.platform.DeviceResourcePolicy
 import com.manga.translate.platform.PdfImageCodec
 import com.manga.translate.platform.PdfOriginalImageExtractor
 import com.manga.translate.platform.resolvePdfImportRenderScale
@@ -25,6 +44,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -33,6 +53,90 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 
 @RunWith(AndroidJUnit4::class)
 class PdfImportDeviceTest {
+    @Test
+    fun largePdfFromPipeShowsEstimatedMemoryWarningAndImportsAfterConfirmation() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        check(context.packageName.endsWith(".qa"))
+        val container = context.appContainer
+        container.settingsStore.markTutorialPromptShown()
+        if (Build.VERSION.SDK_INT >= 33) {
+            instrumentation.uiAutomation.grantRuntimePermission(
+                context.packageName, Manifest.permission.POST_NOTIFICATIONS
+            )
+        }
+        val name = "pipe-pdf-${System.nanoTime()}"
+        val uri = Uri.Builder().scheme("content")
+            .authority("${instrumentation.context.packageName}.pdf-pipe")
+            .appendPath("$name.pdf")
+            .build()
+        val descriptor = requireNotNull(context.contentResolver.openFileDescriptor(uri, "r"))
+        ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
+            val error = assertThrows(ErrnoException::class.java) {
+                Os.lseek(descriptor.fileDescriptor, 0, OsConstants.SEEK_SET)
+            }
+            assertEquals(OsConstants.ESPIPE, error.errno)
+            assertTrue(input.readBytes().isNotEmpty())
+        }
+        val plan = runBlocking {
+            requireNotNull(PdfImageCodec.estimateImportPlan(context, context.contentResolver, uri))
+        }
+        assertEquals(7000, plan.pageSizes.single().width)
+        val snapshot = DeviceResourcePolicy.readSnapshot(context)
+        assumeTrue(
+            "Fixture must exceed the device's warning budget",
+            plan.peakBytes > snapshot.effectiveAvailableBytes * 4 / 5
+        )
+
+        val picker = instrumentation.addMonitor(
+            IntentFilter(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                addDataType("*/*")
+            },
+            Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(uri)),
+            true
+        )
+        val repository = container.libraryRepository
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                var opened = false
+                await("Library import button") {
+                    scenario.onActivity { activity ->
+                        activity.findViewById<View>(R.id.import_cbz_button)?.let {
+                            if (it.isShown && !opened) opened = it.performClick()
+                        }
+                    }
+                    opened
+                }
+                assertEquals(1, picker.hits)
+
+                val automation = instrumentation.uiAutomation
+                val title = context.getString(R.string.memory_warning_title)
+                await(title) {
+                    automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(title)
+                        ?.isNotEmpty() == true
+                }
+                val estimate = Formatter.formatShortFileSize(context, plan.peakBytes)
+                assertTrue(automation.rootInActiveWindow.findAccessibilityNodeInfosByText(estimate).isNotEmpty())
+                val continueLabel = context.getString(R.string.import_anyway)
+                val continueButton = automation.rootInActiveWindow
+                    .findAccessibilityNodeInfosByText(continueLabel).single()
+                assertTrue(continueButton.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+
+                await("Imported PDF folder") { repository.listFolders().any { it.name == name } }
+                val folder = repository.listFolders().single { it.name == name }
+                val image = repository.listImages(folder).single()
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(image.path, bounds)
+                assertEquals(7000, bounds.outWidth)
+                assertEquals(7000, bounds.outHeight)
+            }
+        } finally {
+            instrumentation.removeMonitor(picker)
+            repository.listFolders().firstOrNull { it.name == name }?.let(repository::deleteFolder)
+        }
+    }
+
     /** Opt-in regression for an externally staged PDF and reference PNG hashes. */
     @Test
     fun stagedPdfImportMatchesReference() = runBlocking {
@@ -149,6 +253,14 @@ class PdfImportDeviceTest {
             }
         } finally {
             bitmap.recycle()
+        }
+    }
+
+    private fun await(description: String, condition: () -> Boolean) {
+        val deadline = SystemClock.uptimeMillis() + 30_000
+        while (!condition()) {
+            assertTrue("Timed out waiting for $description", SystemClock.uptimeMillis() < deadline)
+            SystemClock.sleep(50)
         }
     }
 }

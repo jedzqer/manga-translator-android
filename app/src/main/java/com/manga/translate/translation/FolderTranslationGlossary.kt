@@ -29,10 +29,7 @@ internal class FolderTranslationGlossary(
         return glossaryStore.load(folder, translationTargetKey).toMutableMap()
     }
 
-    // 节流必须关闭（throttleMillis = 0）：mergeGlossary 的写入发生在对应页面
-    // *.json 落盘之前，词条增量与页面结果同步持久化；若开启节流，进程被系统
-    // 杀死时最近一个窗口内已应用到页面结果、却尚未落盘的词条会永久丢失。
-    // 写入仍在 glossaryMutex 之外、Dispatchers.IO 上执行，不会阻塞并发页面。
+    // 词条增量在对应页面落盘前提交。
     private val glossaryWriter = GlossaryWriteCoalescer(
         glossaryStore = glossaryStore,
         targetKeyProvider = { translationTargetKey },
@@ -44,12 +41,9 @@ internal class FolderTranslationGlossary(
         glossary: MutableMap<String, String>,
         additions: Map<String, String>
     ) {
-        if (additions.isEmpty()) return
-        val changed = additions.filter { (key, value) ->
-            key.isNotBlank() && value.isNotBlank() && !glossary.containsKey(key)
-        }
-        if (changed.isNotEmpty()) glossaryWriter.submit(folder, changed)
-        glossary.putAll(changed)
+        val committed = glossaryWriter.submit(folder, additions) ?: return
+        glossary.clear()
+        glossary.putAll(committed)
     }
 
     /** Lands any coalesced glossary write still pending. Survives cancellation. */
@@ -123,18 +117,7 @@ internal class FolderTranslationGlossary(
         return hadModelError
     }
 
-    /**
-     * Merges page-level glossary additions into the task-scoped glossary.
-     *
-     * The merge holds [glossaryMutex] only long enough to update the in-memory map
-     * and take a snapshot; the `glossary.json` write happens outside the lock via
-     * [glossaryWriter] (write-through, no throttle) and lands BEFORE the page's own
-     * `*.json` is saved by the caller, so a process death can never leave a saved
-     * page whose glossary additions were lost. Previously every successful page
-     * wrote the whole glossary while holding the lock, so as the word list grew
-     * each page blocked all concurrent pages for the duration of a full serialize
-     * + write; the write itself stays outside the lock and on Dispatchers.IO.
-     */
+    /** Serializes glossary commits and publishes the persisted snapshot to the task. */
     suspend fun mergeGlossary(
         glossary: MutableMap<String, String>,
         additions: Map<String, String>,
@@ -142,17 +125,9 @@ internal class FolderTranslationGlossary(
         folder: File
     ) {
         if (additions.isEmpty()) return
-        val additionsToSave = glossaryMutex.withLock {
-            // The first accepted translation is authoritative for this task.
-            // Concurrent requests may return conflicting guesses for the same
-            // source term; never let a later response rewrite the glossary.
-            val changed = additions.filter { (key, value) ->
-                key.isNotBlank() && value.isNotBlank() && !glossary.containsKey(key)
-            }
-            changed.forEach { (key, value) -> glossary[key] = value }
-            changed
+        glossaryMutex.withLock {
+            saveScopedGlossary(folder, glossary, additions)
         }
-        if (additionsToSave.isNotEmpty()) glossaryWriter.submit(folder, additionsToSave)
     }
 
 }

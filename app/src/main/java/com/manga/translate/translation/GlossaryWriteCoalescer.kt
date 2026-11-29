@@ -3,7 +3,6 @@ package com.manga.translate.translation
 import com.manga.translate.storage.GlossaryStore
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -17,15 +16,9 @@ internal class GlossaryWriteCoalescer(
 ) {
     private data class ScopeKey(val folderPath: String, val targetKey: String)
 
-    private class PendingWrite(
-        val additions: Map<String, String>,
-        val completion: CompletableDeferred<Unit>
-    )
-
     private class ScopeState {
         val mutex = Mutex()
-        var glossary: LinkedHashMap<String, String>? = null
-        var pending: PendingWrite? = null
+        val pending = linkedMapOf<String, String>()
         var lastWriteAt = 0L
     }
 
@@ -40,74 +33,47 @@ internal class GlossaryWriteCoalescer(
         states.computeIfAbsent(key) { ScopeState() }
 
     /** Queues throttled additions; use flush to persist them, or throttleMillis = 0 for write-through. */
-    suspend fun submit(folder: File, additions: Map<String, String>) {
-        if (additions.isEmpty()) return
+    suspend fun submit(folder: File, additions: Map<String, String>): Map<String, String>? {
+        if (additions.isEmpty()) return null
         val key = scopeKey(folder)
         val state = stateFor(key)
-        state.mutex.withLock {
-            val merged = LinkedHashMap(state.pending?.additions.orEmpty())
+        return state.mutex.withLock {
             additions.forEach { (entry, translation) ->
-                if (entry.isNotBlank() && translation.isNotBlank()) merged[entry] = translation
+                if (entry.isNotBlank() && translation.isNotBlank()) state.pending.putIfAbsent(entry, translation)
             }
-            if (merged.isEmpty()) return@withLock
-            val pending = state.pending
-            if (pending == null) {
-                PendingWrite(merged, CompletableDeferred()).also { state.pending = it }
-            } else {
-                state.pending = PendingWrite(merged, pending.completion)
-            }
-            val shouldWrite = clock() - state.lastWriteAt >= throttleMillis
-            if (shouldWrite) writeLocked(folder, key, state)
+            if (clock() - state.lastWriteAt >= throttleMillis) writeLocked(key, state) else null
         }
     }
 
     suspend fun writeNow(folder: File, snapshot: Map<String, String>) {
         val key = scopeKey(folder)
         val state = stateFor(key)
-        val completion = state.mutex.withLock {
-            state.pending?.completion?.cancel()
-            val pending = PendingWrite(LinkedHashMap(snapshot), CompletableDeferred())
-            state.pending = pending
-            writeLocked(folder, key, state)
-            pending.completion
+        state.mutex.withLock {
+            state.pending.clear()
+            state.pending.putAll(snapshot)
+            writeLocked(key, state)
         }
-        completion.await()
     }
 
-    suspend fun flush(folder: File) {
-        val key = scopeKey(folder)
+    suspend fun flush(folder: File) = flush(scopeKey(folder))
+
+    private suspend fun flush(key: ScopeKey) {
         val state = states[key] ?: return
-        val completion = state.mutex.withLock {
-            state.pending?.let {
-                writeLocked(folder, key, state)
-                it.completion
-            }
-        } ?: return
-        completion.await()
+        state.mutex.withLock { writeLocked(key, state) }
     }
 
     suspend fun flushAll() {
-        for (key in states.keys.toList()) flush(File(key.folderPath))
+        for (key in states.keys.toList()) flush(key)
     }
 
-    private suspend fun writeLocked(folder: File, key: ScopeKey, state: ScopeState) {
-        val pending = state.pending ?: return
-        val base = state.glossary ?: glossaryStore.load(folder, key.targetKey).toMutableMap().also {
-            state.glossary = LinkedHashMap(it)
+    private suspend fun writeLocked(key: ScopeKey, state: ScopeState): Map<String, String>? {
+        if (state.pending.isEmpty()) return null
+        val snapshot = withContext(Dispatchers.IO) {
+            glossaryStore.mergeAdditions(File(key.folderPath), state.pending, key.targetKey)
         }
-        pending.additions.forEach { (entry, translation) -> base[entry] = translation }
-        val snapshot = LinkedHashMap(base)
-        try {
-            withContext(Dispatchers.IO) { glossaryStore.save(folder, snapshot, key.targetKey) }
-            state.glossary = snapshot
-            state.pending = null
-            state.lastWriteAt = clock()
-            pending.completion.complete(Unit)
-        } catch (error: Throwable) {
-            pending.completion.completeExceptionally(error)
-            state.pending = null
-            throw error
-        }
+        state.pending.clear()
+        state.lastWriteAt = clock()
+        return snapshot
     }
 
     companion object { private const val DEFAULT_THROTTLE_MILLIS = 3_000L }

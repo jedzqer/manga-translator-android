@@ -33,12 +33,15 @@ class CustomPromptStore(context: Context) {
     fun readForEditing(context: Context, asset: String): String {
         val source = read(context, asset)
         val template = JSONObject(builtIn(context, asset))
-        return JSONObject().put("_说明", template.get("_说明")).apply {
+        val documented = JSONObject().put("_说明", template.get("_说明")).apply {
             val prompt = JSONObject(source)
             for (field in prompt.keys()) {
                 if (field != "_说明") put(field, prompt.get(field))
             }
-        }.toString(2)
+        }
+        return documented.toString(2).takeIf { it.utf8Size() <= MAX_BYTES }
+            ?: compactJson(documented).takeIf { it.utf8Size() <= MAX_BYTES }
+            ?: if (source.utf8Size() <= MAX_BYTES) source else compactJson(JSONObject(source))
     }
 
     fun fingerprint(context: Context, asset: String): String {
@@ -55,6 +58,7 @@ class CustomPromptStore(context: Context) {
     /** Validate the entire package before committing any language-scoped overrides. */
     fun importPack(context: Context, input: java.io.InputStream): Map<String, String> {
         val documents = linkedMapOf<String, String>()
+        val overrides = linkedMapOf<String, String>()
         java.util.zip.ZipInputStream(input).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
@@ -71,29 +75,30 @@ class CustomPromptStore(context: Context) {
                 }
                 val text = Charsets.UTF_8.newDecoder()
                     .decode(java.nio.ByteBuffer.wrap(output.toByteArray())).toString()
-                documents[asset] = validate(text, builtIn(context, asset), preserveDocumentation = true)
+                val json = validateDocument(text, builtIn(context, asset))
+                documents[asset] = formatDocument(json, text)
+                overrides[asset] = formatOverride(json, text)
                 zip.closeEntry()
             }
         }
         require(documents.keys == assets.toSet())
-        val normalized = documents.mapValues { (asset, text) -> validate(text, builtIn(context, asset)) }
         val editor = prefs.edit()
-        normalized.forEach { (asset, text) -> editor.putString(key(context, asset), text) }
+        overrides.forEach { (asset, text) -> editor.putString(key(context, asset), text) }
         check(editor.commit())
         return documents
     }
 
     /** Snapshot all modes, including editor drafts, before opening the document picker. */
     fun exportPack(context: Context, drafts: Map<String, String> = emptyMap()): ByteArray {
-        val documents = assets.associateWith { asset ->
-            validate(drafts[asset] ?: readForEditing(context, asset), builtIn(context, asset),
-                preserveDocumentation = true)
-        }
         val output = java.io.ByteArrayOutputStream()
         java.util.zip.ZipOutputStream(output).use { zip ->
-            documents.forEach { (asset, text) ->
+            assets.forEach { asset ->
+                val text = drafts[asset] ?: readForEditing(context, asset)
+                val bytes = validate(text, builtIn(context, asset), preserveDocumentation = true)
+                    .toByteArray(Charsets.UTF_8)
+                require(bytes.size <= MAX_BYTES)
                 zip.putNextEntry(java.util.zip.ZipEntry(asset.substringAfterLast('/')))
-                zip.write(text.toByteArray(Charsets.UTF_8))
+                zip.write(bytes)
                 zip.closeEntry()
             }
         }
@@ -110,9 +115,34 @@ class CustomPromptStore(context: Context) {
             "float_llm_prompts", "vl_page_prompts", "vl_bubble_prompts", "ocr_prompts")
             .map { "prompts/$it.json" }
 
-        /** JsonReader rejects JSON extensions; duplicate keys and trailing input are rejected too. */
         fun validate(text: String, template: String, preserveDocumentation: Boolean = false): String {
-            require(text.toByteArray(Charsets.UTF_8).size <= MAX_BYTES)
+            val json = validateDocument(text, template)
+            return if (preserveDocumentation) formatDocument(json, text) else formatOverride(json, text)
+        }
+
+        private fun String.utf8Size(): Int = toByteArray(Charsets.UTF_8).size
+
+        private fun formatDocument(json: JSONObject, original: String): String =
+            json.toString(2).takeIf { it.utf8Size() <= MAX_BYTES } ?: original
+
+        private fun formatOverride(json: JSONObject, original: String): String {
+            val removedDocumentation = json.remove("_说明") != null
+            val formatted = json.toString(2)
+            if (formatted.utf8Size() <= MAX_BYTES) return formatted
+            if (!removedDocumentation) return original
+            return compactJson(json)
+        }
+
+        // Match escapes in pairs so a literal backslash before a slash stays intact.
+        private val jsonEscape = Regex("""\\.""")
+        private fun compactJson(json: JSONObject): String =
+            jsonEscape.replace(json.toString()) { match ->
+                if (match.value == "\\/") "/" else match.value
+            }
+
+        /** JsonReader rejects JSON extensions; duplicate keys and trailing input are rejected too. */
+        private fun validateDocument(text: String, template: String): JSONObject {
+            require(text.utf8Size() <= MAX_BYTES)
             val json = JsonReader(StringReader(text)).use { reader ->
                 reader.isLenient = false
                 val result = readObject(reader, 0)
@@ -149,8 +179,7 @@ class CustomPromptStore(context: Context) {
                     require(json.getString(field).contains("<image>"))
                 }
             }
-            if (!preserveDocumentation) json.remove("_说明")
-            return json.toString(2)
+            return json
         }
 
         private fun readObject(reader: JsonReader, depth: Int): JSONObject {

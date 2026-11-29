@@ -1,8 +1,6 @@
 package com.manga.translate.translation
 
 import android.content.Context
-import com.manga.translate.model.PageOcrResult
-import com.manga.translate.model.PageTranslationStatus
 import com.manga.translate.model.TranslationLanguage
 import com.manga.translate.ocr.LocalOcrConcurrency
 import com.manga.translate.platform.AppLogger
@@ -30,6 +28,8 @@ internal class FolderOcrPreparation(
         useVlDirectTranslate: Boolean,
         language: TranslationLanguage,
         onlyTranslateBubbles: Boolean = false,
+        needsAnalysis: (File) -> Boolean = { false },
+        onPreprocessStage: (String, String) -> Unit = { _, _ -> },
         onPrepareProgress: suspend (processed: Int, total: Int, imageName: String) -> Unit
     ): List<PreparedStandardPage?> {
         if (useVlDirectTranslate) {
@@ -57,7 +57,9 @@ internal class FolderOcrPreparation(
                         force = force,
                         useVlDirectTranslate = false,
                         language = language,
-                        onlyTranslateBubbles = onlyTranslateBubbles
+                        onlyTranslateBubbles = onlyTranslateBubbles,
+                        needsAnalysis = needsAnalysis(image),
+                        onPreprocessStage = { stage -> onPreprocessStage(image.name, stage) }
                     )
                 } catch (e: CancellationException) {
                     throw e
@@ -73,59 +75,23 @@ internal class FolderOcrPreparation(
         return prepared
     }
 
-    /**
-     * Shared concurrent OCR pre-processing for full-page translation, used by both
-     * folder and collection tasks through [FolderFullTranslationWorkflow]. OCR runs with the
-     * same bounded concurrency as the standard-mode prepare phase, while results
-     * are collected in the original page order so cross-page bubble merging and
-     * glossary text keep the exact ordering of the previous serial implementation.
-     *
-     * The caller limits this to one window (plus a webtoon lookahead page).
-     * Glossary extraction and translation finish before the next window is prepared.
-     */
     suspend fun prepareFullPagesConcurrent(
+        needsAnalysis: (File) -> Boolean,
         pages: List<File>,
         force: Boolean,
         language: TranslationLanguage,
         onlyTranslateBubbles: Boolean = false,
         onPrepareProgress: suspend (processed: Int, total: Int, imageName: String) -> Unit
-    ): List<PageOcrResult?> {
-        if (pages.isEmpty()) {
-            onPrepareProgress(0, 0, "")
-            return emptyList()
-        }
-        onPrepareProgress(0, pages.size, "")
-        val maxConcurrency = resolveOcrPrepareConcurrency()
-        val results = ArrayList<PageOcrResult?>(pages.size)
-        repeat(pages.size) { results.add(null) }
-        val completedCount = AtomicInteger(0)
-        supervisorScope {
-            pages.forEachBounded(maxConcurrency) { index, image ->
-                currentCoroutineContext().ensureActive()
-                // Show which page is running even before the first page finishes.
-                onPrepareProgress(completedCount.get(), pages.size, image.name)
-                val result = try {
-                    translationPipeline.ocrImage(
-                        image,
-                        force,
-                        language,
-                        onlyTranslateBubbles = onlyTranslateBubbles,
-                    ) { stage ->
-                        onImagePreprocessStage(image.name, stage)
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    AppLogger.log("Library", "OCR failed for ${image.name}", e)
-                    null
-                }
-                results[index] = result
-                // Count success and failure so progress never freezes on failed pages.
-                onPrepareProgress(completedCount.incrementAndGet(), pages.size, image.name)
-            }
-        }
-        return results
-    }
+    ): List<PreparedStandardPage?> = prepareStandardPagesConcurrent(
+        pages = pages,
+        force = force,
+        useVlDirectTranslate = false,
+        language = language,
+        onlyTranslateBubbles = onlyTranslateBubbles,
+        needsAnalysis = needsAnalysis,
+        onPreprocessStage = onImagePreprocessStage,
+        onPrepareProgress = onPrepareProgress
+    )
 
     fun resolveOcrPrepareConcurrency(): Int {
         val ocrSettings = settingsStore.loadOcrApiSettings()
@@ -143,12 +109,14 @@ internal class FolderOcrPreparation(
         force: Boolean,
         useVlDirectTranslate: Boolean,
         language: TranslationLanguage,
-        onlyTranslateBubbles: Boolean = false
+        onlyTranslateBubbles: Boolean = false,
+        needsAnalysis: Boolean = false,
+        onPreprocessStage: (String) -> Unit = {}
     ): PreparedStandardPage? {
         if (useVlDirectTranslate) {
             return PreparedStandardPage(image = image, ocrResult = null)
         }
-        if (!force && hasRefillablePartialTranslation(image)) {
+        if (!force && !needsAnalysis && hasRefillablePartialTranslation(image)) {
             return PreparedStandardPage(image = image, ocrResult = null)
         }
         val ocrResult = translationPipeline.ocrImage(
@@ -156,7 +124,7 @@ internal class FolderOcrPreparation(
             force,
             language,
             onlyTranslateBubbles = onlyTranslateBubbles,
-        ) { } ?: return null
+        ) { onPreprocessStage(it) } ?: return null
         return PreparedStandardPage(image = image, ocrResult = ocrResult)
     }
 
@@ -164,7 +132,7 @@ internal class FolderOcrPreparation(
         image: File
     ): Boolean {
         val existing = translationPipeline.loadAnyTranslation(image) ?: return false
-        return existing.metadata.status == PageTranslationStatus.PARTIAL
+        return existing.canRefillPendingBubbles()
     }
 
 }

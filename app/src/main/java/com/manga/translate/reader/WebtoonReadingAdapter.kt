@@ -21,12 +21,15 @@ import com.manga.translate.settings.NormalBubbleRenderSettings
 import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -38,7 +41,8 @@ internal fun projectPreviousSpillBubbles(
     previous: TranslationResult?,
     previousImageName: String,
     currentWidth: Int,
-    currentHeight: Int
+    currentHeight: Int,
+    offsets: Map<Int, Pair<Float, Float>> = emptyMap()
 ): List<BubbleTranslation> {
     val previousTranslation = previous ?: return emptyList()
     if (previousTranslation.height <= 0 || currentHeight <= 0) return emptyList()
@@ -51,12 +55,15 @@ internal fun projectPreviousSpillBubbles(
         if (bubble.resolvedOwnerImageName(previousImageName) != previousImageName) {
             return@mapNotNull null
         }
-        if (bubble.rect.bottom <= previousHeight) return@mapNotNull null
+        val offset = offsets[bubble.id]
+        val dx = offset?.first ?: 0f
+        val dy = offset?.second ?: 0f
+        if (bubble.rect.bottom + dy <= previousHeight) return@mapNotNull null
         val projected = RectF(
-            bubble.rect.left * fitWidthScale,
-            (bubble.rect.top - previousHeight) * fitWidthScale,
-            bubble.rect.right * fitWidthScale,
-            (bubble.rect.bottom - previousHeight) * fitWidthScale
+            (bubble.rect.left + dx) * fitWidthScale,
+            (bubble.rect.top + dy - previousHeight) * fitWidthScale,
+            (bubble.rect.right + dx) * fitWidthScale,
+            (bubble.rect.bottom + dy - previousHeight) * fitWidthScale
         )
         if (projected.bottom <= 0f || projected.top >= currentHeight.toFloat()) {
             return@mapNotNull null
@@ -66,19 +73,26 @@ internal fun projectPreviousSpillBubbles(
             // Contours are normalized to their page, unlike the pixel-based rectangle.
             // Keep overflow coordinates so both page overlays clip the same full shape.
             maskContour = bubble.maskContour?.mapIndexed { index, coordinate ->
-                if (index % 2 == 0) coordinate
-                else (coordinate * previousHeight - previousHeight) * fitWidthScale / currentHeight
+                if (index % 2 == 0) coordinate + dx / previousWidth
+                else (coordinate * previousHeight + dy - previousHeight) * fitWidthScale / currentHeight
             }?.toFloatArray(),
             ownerImageName = previousImageName
         )
     }
 }
 
-class WebtoonReadingAdapter(
+class WebtoonReadingAdapter internal constructor(
     private val scope: CoroutineScope,
     private val loadTranslation: (File) -> TranslationResult?,
-    private val bitmapCache: ReadingBitmapCache
+    private val bitmapCache: ReadingBitmapCache,
+    private val decodeRegion: suspend (File, Int, Int, Int) -> DecodedReadingBitmap?
 ) : RecyclerView.Adapter<WebtoonReadingAdapter.WebtoonPageViewHolder>() {
+    constructor(
+        scope: CoroutineScope,
+        loadTranslation: (File) -> TranslationResult?,
+        bitmapCache: ReadingBitmapCache
+    ) : this(scope, loadTranslation, bitmapCache, ReadingBitmapDecoder::decodeRegion)
+
     data class BoundPageSnapshot(
         val imageFile: File,
         val translation: TranslationResult?,
@@ -328,22 +342,22 @@ class WebtoonReadingAdapter(
         position: Int,
         payloads: MutableList<Any>
     ) {
-        if (payloads.contains(PAYLOAD_TRANSLATION_ONLY)) {
-            holder.reloadTranslationOverlay()
+        if (payloads.isEmpty()) {
+            onBindViewHolder(holder, position)
             return
         }
         if (payloads.contains(PAYLOAD_PLACEHOLDER_ONLY)) {
             holder.refreshPlaceholderHeight()
-            return
         }
         if (payloads.contains(PAYLOAD_PRESENTATION_ONLY)) {
             holder.updatePresentation(
                 verticalLayoutEnabled = verticalLayoutEnabled,
                 bubbleRenderSettings = bubbleRenderSettings
             )
-            return
         }
-        super.onBindViewHolder(holder, position, payloads)
+        if (payloads.contains(PAYLOAD_TRANSLATION_ONLY)) {
+            holder.reloadTranslationOverlay()
+        }
     }
 
     override fun onViewRecycled(holder: WebtoonPageViewHolder) {
@@ -353,11 +367,9 @@ class WebtoonReadingAdapter(
     fun notifyTranslationChanged(imagePath: String) {
         val impactedPaths = linkedSetOf(imagePath)
         nextPathFor(imagePath)?.let(impactedPaths::add)
-        impactedPaths.forEach { path ->
-            translationCache.remove(path)
-            synchronized(translationLoadLock) {
-                translationLoadJobs.remove(path)?.cancel()
-            }
+        synchronized(translationLoadLock) {
+            translationCache.remove(imagePath)
+            translationLoadJobs.remove(imagePath)?.cancel()
         }
         displayItems.forEachIndexed { index, item ->
             if (item.path !in impactedPaths) return@forEachIndexed
@@ -367,10 +379,8 @@ class WebtoonReadingAdapter(
 
     private fun pruneTranslationCache(images: List<File>) {
         val activePaths = images.mapTo(hashSetOf()) { it.absolutePath }
-        if (translationCache.isNotEmpty()) {
-            translationCache.keys.retainAll(activePaths)
-        }
         synchronized(translationLoadLock) {
+            translationCache.keys.retainAll(activePaths)
             val iterator = translationLoadJobs.entries.iterator()
             while (iterator.hasNext()) {
                 val entry = iterator.next()
@@ -395,28 +405,32 @@ class WebtoonReadingAdapter(
 
     private suspend fun loadTranslationShared(imageFile: File): TranslationResult? {
         val imagePath = imageFile.absolutePath
-        if (translationCache.containsKey(imagePath)) {
-            return translationCache[imagePath]
-        }
         val deferred = synchronized(translationLoadLock) {
             if (translationCache.containsKey(imagePath)) {
                 return translationCache[imagePath]
             }
-            translationLoadJobs[imagePath] ?: scope.async(Dispatchers.IO) {
-                loadTranslation(imageFile)
-            }.also { translationLoadJobs[imagePath] = it }
-        }
-        return try {
-            deferred.await().also { translation ->
-                translationCache[imagePath] = translation
-            }
-        } finally {
-            synchronized(translationLoadLock) {
-                if (translationLoadJobs[imagePath] === deferred) {
-                    translationLoadJobs.remove(imagePath)
+            translationLoadJobs.getOrPut(imagePath) {
+                scope.async(Dispatchers.IO, start = CoroutineStart.LAZY) {
+                    val loadJob = currentCoroutineContext().job
+                    try {
+                        loadTranslation(imageFile).also { translation ->
+                            synchronized(translationLoadLock) {
+                                if (translationLoadJobs[imagePath] === loadJob) {
+                                    translationCache[imagePath] = translation
+                                }
+                            }
+                        }
+                    } finally {
+                        synchronized(translationLoadLock) {
+                            if (translationLoadJobs[imagePath] === loadJob) {
+                                translationLoadJobs.remove(imagePath)
+                            }
+                        }
+                    }
                 }
             }
         }
+        return deferred.await()
     }
 
     private fun prefetchSourceSizes(images: List<File>) {
@@ -743,6 +757,7 @@ class WebtoonReadingAdapter(
             applyPlaceholder(item)
             primeLayoutFromKnownSize(item)
             loadPage(item)
+            reloadTranslationOverlay()
         }
 
         fun updatePresentation(
@@ -800,14 +815,13 @@ class WebtoonReadingAdapter(
             bindJob?.cancel()
             bindJob = scope.launch {
                 val imageFile = item.imageFile
-                val imagePath = imageFile.absolutePath
                 val targetWidth = resolveTargetWidth()
                 val decodedDeferred = async(Dispatchers.IO) {
                     var lease: ReadingBitmapCache.Lease? = null
                     try {
                         lease = bitmapCache.acquire(imageFile, "${item.sourceTop}:${item.sourceBottom}:$targetWidth") {
                             if (item.sourceBottom > item.sourceTop) {
-                                ReadingBitmapDecoder.decodeRegion(imageFile, item.sourceTop, item.sourceBottom, targetWidth)
+                                decodeRegion(imageFile, item.sourceTop, item.sourceBottom, targetWidth)
                             } else null // Wait for bounds before allocating any image or tall View.
                         }
                         lease
@@ -817,20 +831,6 @@ class WebtoonReadingAdapter(
                         }
                     }
                 }
-                val earlyTranslationJob = launch {
-                    val translation = loadTranslationShared(imageFile)
-                    val previousTranslation = item.imageIndex
-                        .takeIf { it > 0 }
-                        ?.let { items.getOrNull(it - 1) }
-                        ?.let { loadTranslationShared(it) }
-                    if (boundItem?.stableKey != item.stableKey) return@launch
-                    currentBaseTranslation = translation
-                    previousPageTranslation = previousTranslation
-                    if (currentImageWidth > 0 && currentImageHeight > 0) {
-                        currentBaseTranslation = normalizeTranslation(translation)
-                        bindOverlay(currentBaseTranslation)
-                    }
-                }
                 val decodedLease = decodedDeferred.await()
                 val decoded = decodedLease?.decoded
                 if (boundItem?.stableKey != item.stableKey) {
@@ -838,7 +838,6 @@ class WebtoonReadingAdapter(
                     return@launch
                 }
                 if (decoded == null) {
-                    earlyTranslationJob.cancel()
                     releaseCurrentHolderBitmap()
                     binding.readingPageOverlay.visibility = View.GONE
                     showPlaceholder(item)
@@ -1002,6 +1001,9 @@ class WebtoonReadingAdapter(
                 boundHolders[boundPath]?.forEach { other ->
                     if (other !== this) other.binding.readingPageOverlay.setOffsets(lockedPageOffsets)
                 }
+                pathForImageIndex(lockedPageImageIndex?.plus(1))?.let { nextPath ->
+                    boundHolders[nextPath]?.forEach { it.refreshOverlayPresentation() }
+                }
                 onLockedBubbleOffsetChanged?.invoke(bubbleId, offsetX, offsetY)
             } else {
                 null
@@ -1071,20 +1073,26 @@ class WebtoonReadingAdapter(
         }
 
         fun reloadTranslationOverlay() {
-            val imageFile = boundFile ?: return
-            if (!hasCurrentContent()) return
+            val item = boundItem ?: return
             overlayReloadJob?.cancel()
+            if (!hasCurrentContent()) {
+                currentBaseTranslation = null
+                previousPageTranslation = null
+            }
             overlayReloadJob = scope.launch {
-                val imagePath = imageFile.absolutePath
-                val translation = loadTranslationShared(imageFile)
-                if (boundPath != imagePath) return@launch
-                currentBaseTranslation = normalizeTranslation(translation)
-                previousPageTranslation = boundItem
-                    ?.imageIndex
-                    ?.takeIf { it > 0 }
+                val translation = loadTranslationShared(item.imageFile)
+                val previousTranslation = item.imageIndex
+                    .takeIf { it > 0 }
                     ?.let { items.getOrNull(it - 1) }
                     ?.let { loadTranslationShared(it) }
-                bindOverlay(currentBaseTranslation)
+                if (boundItem?.stableKey != item.stableKey) return@launch
+                previousPageTranslation = previousTranslation
+                if (hasCurrentContent()) {
+                    currentBaseTranslation = normalizeTranslation(translation)
+                    bindOverlay(currentBaseTranslation)
+                } else {
+                    currentBaseTranslation = translation
+                }
             }
         }
 
@@ -1096,7 +1104,8 @@ class WebtoonReadingAdapter(
                 previous = spillSource,
                 previousImageName = previousImageNameForSpill(spillSource),
                 currentWidth = currentImageWidth,
-                currentHeight = currentImageHeight
+                currentHeight = currentImageHeight,
+                offsets = if (isAfterLockedPage()) lockedPageOffsets else emptyMap()
             )
             if (normalized == null) {
                 return TranslationResult(
@@ -1126,11 +1135,14 @@ class WebtoonReadingAdapter(
                 boundPath == lockedPagePath
         }
 
+        private fun isAfterLockedPage(): Boolean =
+            editModeEnabled && lockedPageImageIndex != null && boundItem?.imageIndex == lockedPageImageIndex?.plus(1)
+
         private fun resolveSpillSourceTranslation(): TranslationResult? {
             val item = boundItem ?: return null
             val previousIndex = item.imageIndex - 1
             if (previousIndex < 0) return null
-            return if (editModeEnabled && lockedPageImageIndex == previousIndex) {
+            return if (isAfterLockedPage()) {
                 lockedPageTranslation
             } else {
                 previousPageTranslation

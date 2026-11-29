@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import com.manga.translate.settings.SettingsStore
 import java.io.File
+import java.io.FilterOutputStream
+import java.io.IOException
 import java.util.zip.ZipFile
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -98,6 +100,41 @@ class AppBackupSelectionTest {
         manager.importFrom(Uri.fromFile(legacy))
         assertEquals("saved translation", File(library, "chapter/page.json").readText())
         assertEquals(3, prefs(ReadingProgressStore.PREFS_NAME).getInt("chapter", 0))
+    }
+
+    @Test
+    fun interruptedFileWriteLeavesNoPartialDestinationAndRetryRestoresOriginalBytes() = runBlocking {
+        val chapter = File(library, "chapter").apply { mkdirs() }
+        val image = File(chapter, "page.jpg")
+        val translation = File(chapter, "page.json")
+        val imageBytes = ByteArray(16_384) { it.toByte() }
+        val translationBytes = """{"translation":"保存した翻訳"}""".toByteArray()
+        image.writeBytes(imageBytes)
+        translation.writeBytes(translationBytes)
+        val archive = Uri.fromFile(File(context.cacheDir, "retry.zip"))
+        manager.exportTo(archive, AppBackupManager.ExportOptions(true, false))
+        assertTrue(library.deleteRecursively())
+
+        val brokenManager = AppBackupManager(context) { temporary ->
+            assertEquals(chapter, temporary.parentFile)
+            object : FilterOutputStream(temporary.outputStream()) {
+                override fun write(bytes: ByteArray, offset: Int, length: Int) {
+                    out.write(bytes, offset, length / 2)
+                    assertTrue(temporary.length() > 0L)
+                    throw IOException("Injected interruption")
+                }
+            }
+        }
+        val failure = runCatching { brokenManager.importFrom(archive) }.exceptionOrNull()
+        assertEquals("Injected interruption", failure?.message)
+        assertFalse(image.exists())
+        assertFalse(translation.exists())
+        assertEquals(emptyList<String>(), chapter.list()!!.toList())
+
+        assertEquals(2, manager.importFrom(archive).mangaFiles)
+        assertArrayEquals(imageBytes, image.readBytes())
+        assertArrayEquals(translationBytes, translation.readBytes())
+        assertEquals(0, manager.importFrom(archive).mangaFiles)
     }
 
     @Test

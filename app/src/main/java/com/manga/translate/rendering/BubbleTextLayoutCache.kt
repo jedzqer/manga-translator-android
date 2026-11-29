@@ -1,5 +1,6 @@
 package com.manga.translate.rendering
 
+import android.os.Build
 import android.text.Layout
 import android.text.TextPaint
 import java.util.LinkedHashMap
@@ -107,7 +108,7 @@ internal class BubbleTextLayoutCache(
         density = paint.density,
         textScaleX = paint.textScaleX,
         textSkewX = paint.textSkewX,
-        wordSpacing = paint.wordSpacing,
+        wordSpacing = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) paint.wordSpacing else 0f,
         baselineShift = paint.baselineShift,
         letterSpacing = paint.letterSpacing,
         fontFeatureSettings = paint.fontFeatureSettings,

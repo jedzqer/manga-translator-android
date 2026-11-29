@@ -18,11 +18,16 @@ import com.manga.translate.model.TranslationMetadata
 import com.manga.translate.platform.PromptAssetResolver
 import com.manga.translate.platform.TranslationCancellationRegistry
 import com.manga.translate.settings.ApiSettings
+import com.manga.translate.storage.PageProgressStatus
+import com.manga.translate.storage.TranslationStore
 import com.manga.translate.translation.buildDetectionStrategyTag
 import com.manga.translate.translation.FolderOcrPreparation
 import com.manga.translate.translation.FolderPageTranslationExecutor
 import com.manga.translate.translation.FolderTranslationGlossary
 import com.manga.translate.translation.FolderTranslationScheduler
+import com.manga.translate.translation.PageResultCommitter
+import com.manga.translate.translation.PageTranslationExecutionResult
+import com.manga.translate.translation.PendingBubbleChanges
 import com.manga.translate.translation.PreparedStandardPage
 import java.io.File
 import java.util.Collections
@@ -34,6 +39,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -223,9 +229,13 @@ class FolderTranslationBehaviorTest {
                 )).let { it.copy(metadata = it.metadata.copy(status = PageTranslationStatus.PARTIAL)) }
                 runBlocking { f.pipeline.saveResult(image, partial) }
                 val before = f.container.translationStore.translationFileFor(image).readBytes()
+                val analysisText = StringBuffer()
                 val refills = AtomicInteger()
                 f.dispatch { payload ->
-                    if (payload.has("text")) return@dispatch f.response(JSONObject().put("synopsis", "").put("glossary_used", JSONObject()))
+                    if (payload.has("text")) {
+                        analysisText.append(payload.getString("text"))
+                        return@dispatch f.response(JSONObject().put("synopsis", "").put("glossary_used", JSONObject()))
+                    }
                     val items = payload.getJSONArray("items")
                     if (items.getJSONObject(0).getString("text") == "refill_source") {
                         refills.incrementAndGet()
@@ -234,6 +244,7 @@ class FolderTranslationBehaviorTest {
                     } else f.translationResponse(payload)
                 }
                 f.finish(f.start(full))
+                assertEquals(full, analysisText.contains("source_0"))
                 assertTrue(refills.get() > 0)
                 assertArrayEquals(before, f.container.translationStore.translationFileFor(image).readBytes())
                 assertEquals(PageTranslationStatus.PARTIAL, f.container.translationStore.load(image)?.metadata?.status)
@@ -242,6 +253,180 @@ class FolderTranslationBehaviorTest {
                 assertEquals(0, f.ui.modelErrors.get())
                 assertEquals(f.context.getString(R.string.translation_done), com.manga.translate.platform.GlobalTaskProgressStore.state.value.detail)
             }
+        }
+    }
+
+    @Test
+    fun `concurrent manual edits survive successful invalid and timed out refills`() {
+        for (response in listOf("success", "invalid", "timeout")) {
+            withFixture(1) { f ->
+                val image = f.images.single()
+                val store = f.container.translationStore
+                val base = f.pipeline.buildBlankTranslationResult(
+                    PageOcrResult(image, 100, 100, emptyList()), TranslationMetadata.MODE_STANDARD,
+                    "prompts/llm_prompts.json", TranslationLanguage.JA_TO_ZH
+                ).copy(
+                    bubbles = listOf(
+                        BubbleTranslation.translated(
+                            5, RectF(1f, 1f, 30f, 30f), "preserved", originalText = "old"
+                        ),
+                        BubbleTranslation.pending(6, RectF(40f, 10f, 90f, 30f), "manual"),
+                        BubbleTranslation.pending(7, RectF(40f, 35f, 90f, 60f), "move"),
+                        BubbleTranslation.pending(8, RectF(40f, 65f, 90f, 90f), "delete")
+                    )
+                ).let { it.copy(metadata = it.metadata.copy(status = PageTranslationStatus.PARTIAL)) }
+                store.save(image, base)
+                f.settings.saveApiTimeoutSeconds(30)
+                val entered = CountDownLatch(1)
+                val release = CountDownLatch(1)
+                f.dispatch { payload ->
+                    if (payload.has("text")) return@dispatch f.response(JSONObject().put("synopsis", "").put("glossary_used", JSONObject()))
+                    val items = payload.getJSONArray("items")
+                    assertEquals(listOf(6, 7, 8), (0 until items.length()).map { items.getJSONObject(it).getInt("id") })
+                    entered.countDown()
+                    assertTrue(release.await(10, TimeUnit.SECONDS))
+                    when (response) {
+                        "success" -> f.translationResponse(payload)
+                        "timeout" -> f.translationResponse(payload).setBodyDelay(31, TimeUnit.SECONDS)
+                        else -> f.response(JSONObject().put("items", JSONArray()
+                            .put(JSONObject().put("id", 6).put("translation", ""))
+                            .put(JSONObject().put("id", 7).put("text", "refill_source"))
+                            .put(JSONObject().put("id", 8).put("translation", "late"))))
+                    }
+                }
+
+                val task = f.start(full = response == "success")
+                val manual = base.bubbles[1].withTranslationResult("manual edit")
+                val moved = base.bubbles[2].copy(rect = RectF(33f, 42f, 95f, 70f))
+                val edited = base.copy(bubbles = listOf(base.bubbles.first(), manual, moved))
+                val editedBytes = try {
+                    f.await { entered.count == 0L }
+                    store.save(image, edited)
+                    store.translationFileFor(image).readBytes()
+                } finally {
+                    release.countDown()
+                }
+                f.finish(task, timeoutSeconds = 45)
+
+                val reloaded = TranslationStore().load(image)!!
+                if (response == "success") {
+                    assertEquals(PageTranslationStatus.SUCCESS, reloaded.metadata.status)
+                    assertEquals(edited.bubbles.take(2), reloaded.bubbles.take(2))
+                    val filled = reloaded.bubbles.last()
+                    assertEquals(7, filled.id)
+                    assertEquals(moved.rect, filled.rect)
+                    assertEquals("translated:refill_source", filled.translatedText)
+                    assertEquals(3, reloaded.bubbles.size)
+                    assertTrue(TranslationStore().isTranslatedForDisplay(image))
+                    assertTrue(f.pipeline.hasValidTranslation(image))
+                } else {
+                    assertArrayEquals(editedBytes, store.translationFileFor(image).readBytes())
+                    assertEquals(edited.bubbles, reloaded.bubbles)
+                    assertEquals(PageTranslationStatus.PARTIAL, reloaded.metadata.status)
+                    assertFalse(TranslationStore().isTranslatedForDisplay(image))
+                    assertFalse(f.pipeline.hasValidTranslation(image))
+                }
+
+                if (response == "timeout") {
+                    val progress = runBlocking { f.container.translationProgressStore.load(f.folder) }
+                    assertEquals(PageProgressStatus.FAILED, progress[image.name]?.status)
+                    assertNotNull(f.ui.error.get())
+                    val retryRequests = AtomicInteger()
+                    f.dispatch { payload ->
+                        val item = payload.getJSONArray("items").let {
+                            assertEquals(1, it.length())
+                            it.getJSONObject(0)
+                        }
+                        assertEquals(7, item.getInt("id"))
+                        assertEquals("refill_source", item.getString("text"))
+                        retryRequests.incrementAndGet()
+                        f.response(JSONObject().put("items", JSONArray()
+                            .put(JSONObject().put("id", 7).put("translation", ""))))
+                    }
+                    f.finish(f.start())
+                    assertEquals(1, retryRequests.get())
+                    val completed = TranslationStore().load(image)!!
+                    assertEquals(edited.bubbles.take(2), completed.bubbles)
+                    assertEquals(PageTranslationStatus.SUCCESS, completed.metadata.status)
+                    assertTrue(TranslationStore().isTranslatedForDisplay(image))
+                    assertTrue(f.pipeline.hasValidTranslation(image))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `reader and background merge glossary additions from concurrent requests`() {
+        withFixture(2) { f ->
+            val (backgroundImage, readingImage) = f.images
+            val store = f.container.translationStore
+            val base = f.pipeline.buildBlankTranslationResult(
+                PageOcrResult(readingImage, 100, 100, emptyList()), TranslationMetadata.MODE_STANDARD,
+                "prompts/llm_prompts.json", TranslationLanguage.JA_TO_ZH
+            ).let { blank ->
+                blank.copy(
+                    bubbles = listOf(BubbleTranslation.pending(1, RectF(10f, 10f, 90f, 90f), "reader")),
+                    metadata = blank.metadata.copy(status = PageTranslationStatus.PARTIAL)
+                )
+            }
+            store.save(readingImage, base)
+            val glossary = f.container.glossaryStore
+            val otherTarget = if (f.targetKey == "en") "ru" else "en"
+            glossary.save(f.folder, mapOf("shared" to "其他语言"), otherTarget)
+            val backgroundEntered = CountDownLatch(1)
+            val releaseBackground = CountDownLatch(1)
+            f.dispatch { payload ->
+                val item = payload.getJSONArray("items").getJSONObject(0)
+                assertEquals(setOf("existing"), payload.getJSONObject("glossary").keys().asSequence().toSet())
+                val source = item.getString("text")
+                val terms = if (source == "source_0") {
+                    backgroundEntered.countDown()
+                    assertTrue(releaseBackground.await(20, TimeUnit.SECONDS))
+                    JSONObject().put("background", "后台").put("shared", "后台译名")
+                } else {
+                    assertEquals("refill_source", source)
+                    JSONObject().put("reader", "阅读器").put("shared", "阅读器译名")
+                }
+                f.response(JSONObject()
+                    .put("items", JSONArray().put(JSONObject().put("id", item.getInt("id")).put("translation", source)))
+                    .put("glossary_used", terms))
+            }
+
+            val background = f.start(images = listOf(backgroundImage))
+            try {
+                f.await { backgroundEntered.count == 0L }
+                val reading = f.scope.async {
+                    f.container.createReadingEmptyBubbleCoordinator().process(readingImage, f.folder, base)
+                }
+                f.finish(reading)
+                assertTrue(runBlocking { reading.await() }?.translatedByLlm == true)
+                assertEquals("阅读器译名", glossary.load(f.folder, f.targetKey)["shared"])
+            } finally {
+                releaseBackground.countDown()
+            }
+            f.finish(background)
+            assertEquals(
+                mapOf("existing" to "保留", "reader" to "阅读器", "background" to "后台", "shared" to "阅读器译名"),
+                glossary.load(f.folder, f.targetKey)
+            )
+            assertEquals(mapOf("shared" to "其他语言"), glossary.load(f.folder, otherTarget))
+        }
+    }
+
+    @Test
+    fun `refill commit reports failure when the page result was removed`() {
+        withFixture(1) { f ->
+            f.saveExisting()
+            val image = f.images.single()
+            assertTrue(f.container.translationStore.translationFileFor(image).delete())
+            val progress = f.container.translationProgressStore
+            val committer = PageResultCommitter(f.pipeline, progress) {}
+            runBlocking {
+                val changes = PendingBubbleChanges(emptyMap(), setOf(1))
+                assertTrue(committer.commit(f.folder, image, PageTranslationExecutionResult.Refill(changes), null))
+                assertEquals(PageProgressStatus.FAILED, progress.load(f.folder)[image.name]?.status)
+            }
+            assertFalse(f.container.translationStore.translationFileFor(image).exists())
         }
     }
 
@@ -402,8 +587,8 @@ class FolderTranslationBehaviorTest {
         fun start(full: Boolean = false, images: List<File> = this.images): Job = requireNotNull(coordinator.translateFolder(
             scope, folder, images, false, full, true, false, TranslationLanguage.JA_TO_ZH) { ui.enabled.set(it) })
 
-        fun await(condition: () -> Boolean) {
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+        fun await(timeoutSeconds: Long = 30, condition: () -> Boolean) {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds)
             while (!condition() && System.nanoTime() < deadline) {
                 shadowOf(Looper.getMainLooper()).idle()
                 Thread.sleep(5)
@@ -412,7 +597,7 @@ class FolderTranslationBehaviorTest {
             assertTrue("Task timed out: ${ui.error.get()}", condition())
         }
 
-        fun finish(task: Job) = await { task.isCompleted }
+        fun finish(task: Job, timeoutSeconds: Long = 30) = await(timeoutSeconds) { task.isCompleted }
 
         override fun close() {
             scope.cancel()

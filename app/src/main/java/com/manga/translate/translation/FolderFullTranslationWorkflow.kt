@@ -3,7 +3,6 @@ package com.manga.translate.translation
 import com.manga.translate.library.LibraryPreferencesGateway
 import com.manga.translate.library.LibraryRepository
 import com.manga.translate.model.FolderReadingMode
-import com.manga.translate.model.PageOcrResult
 import com.manga.translate.model.TranslationLanguage
 import com.manga.translate.settings.SettingsStore
 import java.io.File
@@ -37,6 +36,7 @@ internal class FolderFullTranslationWorkflow(
     ): PageExecutionSummary {
         return glossaryLifecycle.withSynopsis(folder) {
             val glossary = glossaryLifecycle.loadScopedGlossary(folder)
+            val synopsis = requireNotNull(currentCoroutineContext()[FullTranslationSynopsis])
             val extractState = glossaryLifecycle.loadScopedExtractState(folder)
             val glossaryMutex = Mutex()
             val readingMode = preferencesGateway.getReadingMode(folder)
@@ -51,24 +51,27 @@ internal class FolderFullTranslationWorkflow(
                 lookAhead = mergeAcrossPages,
                 prepare = { window, offset ->
                     ocrPreparation.prepareFullPagesConcurrent(
-                        window, force, language, onlyTranslateBubbles
+                        needsAnalysis = { !synopsis.isComplete(it.name) },
+                        pages = window, force = force, language = language, onlyTranslateBubbles = onlyTranslateBubbles
                     ) { count, _, name ->
                         onPrepareProgress(offset + count, pages.size, name)
                     }
                 },
                 transform = { prepared ->
                     if (mergeAcrossPages) {
-                        val repaired = repairOcrWindowSeams(prepared, pagePositions) { upper, lower ->
+                        val repaired = repairOcrWindowSeams(prepared.map { it?.ocrResult }, pagePositions) { upper, lower ->
                             translationPipeline.repairPageSeam(upper, lower, language)
                         }
-                        mergeOcrWindow(repaired, pagePositions)
+                        val merged = mergeOcrWindow(repaired, pagePositions)
+                        prepared.mapIndexed { index, page -> page?.copy(ocrResult = merged[index]) }
                     } else {
                         prepared
                     }
                 },
                 process = { prepared, offset ->
-                    val ocrResults = prepared.filterNotNull()
-                    val preprocessFailures = prepared.size - ocrResults.size
+                    val preparedPages = prepared.filterNotNull()
+                    val ocrResults = preparedPages.mapNotNull { it.ocrResult }
+                    val preprocessFailures = prepared.size - preparedPages.size
                     val glossaryImage = ocrResults.firstOrNull {
                         !translationPipeline.hasValidTranslation(it.imageFile)
                     }?.imageFile?.name.orEmpty()
@@ -87,8 +90,9 @@ internal class FolderFullTranslationWorkflow(
                     }
                     onGlossaryProgress(offset + prepared.size, pages.size, glossaryImage)
                     val summary = scheduler.executeConcurrentFullPages(
-                        pages = ocrResults,
+                        pages = preparedPages,
                         folder = folder,
+                        force = force,
                         promptAsset = "prompts/llm_prompts_FullTrans.json",
                         language = language,
                         glossary = glossary,
