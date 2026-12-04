@@ -1,5 +1,6 @@
 package com.manga.translate.reader
 
+import com.manga.translate.model.BubbleLayoutMode
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
@@ -14,7 +15,7 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.manga.translate.databinding.ItemReadingWebtoonPageBinding
-import com.manga.translate.model.BubbleTranslation
+import com.manga.translate.rendering.projectPreviousSpillBubbles
 import com.manga.translate.model.ReadingDisplayMode
 import com.manga.translate.model.TranslationResult
 import com.manga.translate.settings.NormalBubbleRenderSettings
@@ -32,54 +33,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-/**
- * Projects a previous-page union bubble into the current page's coordinate system so both
- * overlays can draw the same top-origin layout. Each overlay clips to its own page bounds.
- */
-internal fun projectPreviousSpillBubbles(
-    previous: TranslationResult?,
-    previousImageName: String,
-    currentWidth: Int,
-    currentHeight: Int,
-    offsets: Map<Int, Pair<Float, Float>> = emptyMap()
-): List<BubbleTranslation> {
-    val previousTranslation = previous ?: return emptyList()
-    if (previousTranslation.height <= 0 || currentHeight <= 0) return emptyList()
-    val previousWidth = previousTranslation.width.toFloat()
-    val targetWidth = currentWidth.toFloat()
-    if (previousWidth <= 0f || targetWidth <= 0f) return emptyList()
-    val fitWidthScale = targetWidth / previousWidth
-    val previousHeight = previousTranslation.height.toFloat()
-    return previousTranslation.bubbles.mapNotNull { bubble ->
-        if (bubble.resolvedOwnerImageName(previousImageName) != previousImageName) {
-            return@mapNotNull null
-        }
-        val offset = offsets[bubble.id]
-        val dx = offset?.first ?: 0f
-        val dy = offset?.second ?: 0f
-        if (bubble.rect.bottom + dy <= previousHeight) return@mapNotNull null
-        val projected = RectF(
-            (bubble.rect.left + dx) * fitWidthScale,
-            (bubble.rect.top + dy - previousHeight) * fitWidthScale,
-            (bubble.rect.right + dx) * fitWidthScale,
-            (bubble.rect.bottom + dy - previousHeight) * fitWidthScale
-        )
-        if (projected.bottom <= 0f || projected.top >= currentHeight.toFloat()) {
-            return@mapNotNull null
-        }
-        bubble.copy(
-            rect = projected,
-            // Contours are normalized to their page, unlike the pixel-based rectangle.
-            // Keep overflow coordinates so both page overlays clip the same full shape.
-            maskContour = bubble.maskContour?.mapIndexed { index, coordinate ->
-                if (index % 2 == 0) coordinate + dx / previousWidth
-                else (coordinate * previousHeight + dy - previousHeight) * fitWidthScale / currentHeight
-            }?.toFloatArray(),
-            ownerImageName = previousImageName
-        )
-    }
-}
 
 class WebtoonReadingAdapter internal constructor(
     private val scope: CoroutineScope,
@@ -101,7 +54,7 @@ class WebtoonReadingAdapter internal constructor(
     )
 
     private data class PresentationConfig(
-        val verticalLayoutEnabled: Boolean,
+        val layoutMode: BubbleLayoutMode,
         val bubbleRenderSettings: NormalBubbleRenderSettings
     )
 
@@ -128,13 +81,12 @@ class WebtoonReadingAdapter internal constructor(
 
     private var items: List<File> = emptyList()
     private var displayItems: MutableList<WebtoonDisplayItem> = mutableListOf()
-    private var verticalLayoutEnabled: Boolean = true
+    private var layoutMode: BubbleLayoutMode = BubbleLayoutMode.AUTO
     private var bubbleRenderSettings = NormalBubbleRenderSettings(
         shrinkPercent = 0,
         opacityPercent = 100,
         freeBubbleSizeAdjustPercent = 10,
         freeBubbleOpacityPercent = 100,
-        useHorizontalText = true
     )
     private val runtimeCacheLimit = computeRuntimeCacheLimit()
     private val rememberedPageHeights = LruMap<String, Int>(runtimeCacheLimit)
@@ -173,17 +125,17 @@ class WebtoonReadingAdapter internal constructor(
 
     fun submit(
         images: List<File>,
-        verticalLayoutEnabled: Boolean,
+        layoutMode: BubbleLayoutMode,
         bubbleRenderSettings: NormalBubbleRenderSettings
     ) {
         val previousDisplayItems = displayItems
         val newDisplayItems = buildDisplayItems(images)
         val previousConfig = PresentationConfig(
-            verticalLayoutEnabled = this.verticalLayoutEnabled,
+            layoutMode = this.layoutMode,
             bubbleRenderSettings = this.bubbleRenderSettings
         )
         val newConfig = PresentationConfig(
-            verticalLayoutEnabled = verticalLayoutEnabled,
+            layoutMode = layoutMode,
             bubbleRenderSettings = bubbleRenderSettings
         )
         val diffResult = DiffUtil.calculateDiff(
@@ -204,7 +156,7 @@ class WebtoonReadingAdapter internal constructor(
                 override fun getChangePayload(oldItemPosition: Int, newItemPosition: Int): Any? {
                     if (!areItemsTheSame(oldItemPosition, newItemPosition)) return null
                     return if (
-                        previousConfig.verticalLayoutEnabled != newConfig.verticalLayoutEnabled ||
+                        previousConfig.layoutMode != newConfig.layoutMode ||
                         previousConfig.bubbleRenderSettings != newConfig.bubbleRenderSettings
                     ) {
                         PAYLOAD_PRESENTATION_ONLY
@@ -219,7 +171,7 @@ class WebtoonReadingAdapter internal constructor(
         bitmapCache.retainPaths(images.mapTo(hashSetOf()) { it.absolutePath })
         pruneTranslationCache(images)
         pruneSourceSizeCache(images)
-        this.verticalLayoutEnabled = verticalLayoutEnabled
+        this.layoutMode = layoutMode
         this.bubbleRenderSettings = bubbleRenderSettings
         diffResult.dispatchUpdatesTo(this)
         prefetchSourceSizes(images)
@@ -332,7 +284,7 @@ class WebtoonReadingAdapter internal constructor(
     override fun onBindViewHolder(holder: WebtoonPageViewHolder, position: Int) {
         holder.bind(
             item = displayItems[position],
-            verticalLayoutEnabled = verticalLayoutEnabled,
+            layoutMode = layoutMode,
             bubbleRenderSettings = bubbleRenderSettings
         )
     }
@@ -351,7 +303,7 @@ class WebtoonReadingAdapter internal constructor(
         }
         if (payloads.contains(PAYLOAD_PRESENTATION_ONLY)) {
             holder.updatePresentation(
-                verticalLayoutEnabled = verticalLayoutEnabled,
+                layoutMode = layoutMode,
                 bubbleRenderSettings = bubbleRenderSettings
             )
         }
@@ -721,7 +673,7 @@ class WebtoonReadingAdapter internal constructor(
 
         fun bind(
             item: WebtoonDisplayItem,
-            verticalLayoutEnabled: Boolean,
+            layoutMode: BubbleLayoutMode,
             bubbleRenderSettings: NormalBubbleRenderSettings
         ) {
             val imageFile = item.imageFile
@@ -744,7 +696,7 @@ class WebtoonReadingAdapter internal constructor(
             binding.readingPageOverlay.setEditMode(false)
             binding.readingPageOverlay.setTouchPassthroughEnabled(true)
             binding.readingPageOverlay.setEditScrollThroughEnabled(false)
-            binding.readingPageOverlay.setVerticalLayoutEnabled(verticalLayoutEnabled)
+            binding.readingPageOverlay.setBubbleLayoutMode(layoutMode)
             binding.readingPageOverlay.setNormalBubbleRenderSettings(bubbleRenderSettings)
             binding.readingPageOverlay.onOffsetChanged = null
             binding.readingPageOverlay.onBubbleRemove = null
@@ -761,10 +713,10 @@ class WebtoonReadingAdapter internal constructor(
         }
 
         fun updatePresentation(
-            verticalLayoutEnabled: Boolean,
+            layoutMode: BubbleLayoutMode,
             bubbleRenderSettings: NormalBubbleRenderSettings
         ) {
-            binding.readingPageOverlay.setVerticalLayoutEnabled(verticalLayoutEnabled)
+            binding.readingPageOverlay.setBubbleLayoutMode(layoutMode)
             binding.readingPageOverlay.setNormalBubbleRenderSettings(bubbleRenderSettings)
             refreshOverlayPresentation()
         }
@@ -1038,7 +990,7 @@ class WebtoonReadingAdapter internal constructor(
             } else {
                 null
             }
-            binding.readingPageOverlay.setEditMode(lockedForEdit)
+            binding.readingPageOverlay.setEditMode(lockedForEdit, deferTypesetting = lockedForEdit || isAfterLockedPage())
             binding.readingPageOverlay.visibility = if (resolved.bubbles.isEmpty()) View.GONE else View.VISIBLE
             if (binding.readingPageOverlay.isVisible) {
                 val displayedPath = boundPath

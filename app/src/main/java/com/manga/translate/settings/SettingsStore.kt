@@ -1,5 +1,6 @@
 package com.manga.translate.settings
 
+import com.manga.translate.model.BubbleLayoutMode
 import android.content.Context
 import android.graphics.Color
 import androidx.core.graphics.ColorUtils
@@ -188,7 +189,6 @@ data class NormalBubbleRenderSettings(
     // Positive values expand; negative values shrink.
     val freeBubbleSizeAdjustPercent: Int,
     val freeBubbleOpacityPercent: Int,
-    val useHorizontalText: Boolean,
     val autoAdaptBubbleColor: Boolean = false,
     val autoAdaptFreeBubbleColor: Boolean = SettingsStore.DEFAULT_NORMAL_FREE_BUBBLE_AUTO_ADAPT_COLOR,
     val font: BubbleFont = BubbleFont.SYSTEM_DEFAULT,
@@ -220,7 +220,7 @@ data class FloatingBubbleRenderSettings(
     val sizeAdjustPercent: Int,
     val opacityPercent: Int,
     val shape: FloatingBubbleShape,
-    val useHorizontalText: Boolean,
+    val layoutMode: BubbleLayoutMode,
     val autoAdaptBubbleColor: Boolean = true,
     val font: BubbleFont = BubbleFont.SYSTEM_DEFAULT,
     val customFontUrl: String = "",
@@ -327,12 +327,6 @@ class SettingsStore(context: Context) {
 
     fun saveOcrApiSettings(settings: OcrApiSettings) {
         ocrSettingsStore.saveOcrApiSettings(settings)
-    }
-
-    fun loadUseHorizontalText(): Boolean = renderSettingsStore.loadUseHorizontalText()
-
-    fun saveUseHorizontalText(enabled: Boolean) {
-        renderSettingsStore.saveUseHorizontalText(enabled)
     }
 
     fun loadNormalBubbleRenderSettings(): NormalBubbleRenderSettings {
@@ -551,14 +545,13 @@ class SettingsStore(context: Context) {
             "floating_bubble_size_adjust_percent"
         internal const val KEY_FLOATING_BUBBLE_OPACITY_PERCENT = "floating_bubble_opacity_percent"
         internal const val KEY_FLOATING_BUBBLE_SHAPE = "floating_bubble_shape"
-        internal const val KEY_FLOATING_BUBBLE_HORIZONTAL_TEXT = "floating_bubble_horizontal_text"
+        internal const val KEY_FLOATING_BUBBLE_LAYOUT_MODE = "floating_bubble_layout_preference"
         internal const val KEY_FLOATING_BUBBLE_AUTO_ADAPT_COLOR =
             "floating_bubble_auto_adapt_color"
         internal const val KEY_OCR_API_TIMEOUT_SECONDS = "ocr_api_timeout_seconds"
         internal const val KEY_OCR_API_CONCURRENCY = "ocr_api_concurrency"
         internal const val KEY_LOCAL_OCR_CONCURRENCY = "local_ocr_concurrency"
         internal const val KEY_OCR_API_FORMAT = "ocr_api_format"
-        internal const val KEY_HORIZONTAL_TEXT = "horizontal_text_layout"
         internal const val KEY_NORMAL_BUBBLE_TEXT_FILL_PERCENT = "normal_bubble_text_fill_percent"
         internal const val KEY_NORMAL_FREE_BUBBLE_TEXT_FILL_PERCENT = "normal_free_bubble_text_fill_percent"
         internal const val KEY_FLOATING_BUBBLE_TEXT_FILL_PERCENT = "floating_bubble_text_fill_percent"

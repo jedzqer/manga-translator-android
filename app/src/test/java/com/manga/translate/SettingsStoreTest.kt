@@ -1,6 +1,7 @@
 package com.manga.translate
 
 import com.manga.translate.translation.resolveTranslationProcessingLimit
+import com.manga.translate.model.BubbleLayoutMode
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.manga.translate.library.LibraryPreferencesGateway
@@ -36,6 +37,28 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class SettingsStoreTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
+
+    @Test @org.robolectric.annotation.Config(qualifiers = "zh-rCN")
+    fun floatingLayoutStartsFreshAfterUpgradeAndRemembersNewSelection() {
+        context.getSharedPreferences(SettingsStore.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean("floating_bubble_horizontal_text", false).apply()
+        val store = SettingsStore(context)
+        val initial = store.loadFloatingBubbleRenderSettings()
+        assertEquals(BubbleLayoutMode.AUTO, initial.layoutMode)
+        store.saveFloatingBubbleRenderSettings(initial.copy(layoutMode = BubbleLayoutMode.VERTICAL))
+        assertEquals(BubbleLayoutMode.VERTICAL, SettingsStore(context).loadFloatingBubbleRenderSettings().layoutMode)
+    }
+
+    @Test @org.robolectric.annotation.Config(qualifiers = "en")
+    fun horizontalTargetLocksExistingPreferenceToAuto() {
+        val prefs = context.getSharedPreferences(SettingsStore.PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(SettingsStore.KEY_FLOATING_BUBBLE_LAYOUT_MODE, "VERTICAL").apply()
+        val store = SettingsStore(context)
+        val settings = store.loadFloatingBubbleRenderSettings()
+        assertEquals(BubbleLayoutMode.AUTO, settings.layoutMode)
+        store.saveFloatingBubbleRenderSettings(settings)
+        assertEquals("VERTICAL", prefs.getString(SettingsStore.KEY_FLOATING_BUBBLE_LAYOUT_MODE, null))
+    }
 
     @Before
     fun setUp() {

@@ -1,5 +1,6 @@
 package com.manga.translate.rendering
 
+import com.manga.translate.model.BubbleLayoutMode
 import android.os.Build
 import android.text.Layout
 import android.text.TextPaint
@@ -14,7 +15,7 @@ internal class BubbleTextLayoutCache(
         val width: Int,
         val height: Int,
         val fillPercent: Int,
-        val vertical: Boolean,
+        val mode: BubbleLayoutMode,
         val alignment: Layout.Alignment?,
         val lineSpacing: Float,
         val typeface: android.graphics.Typeface?,
@@ -30,57 +31,26 @@ internal class BubbleTextLayoutCache(
         val elegantTextHeight: Boolean
     )
 
-    private data class Entry(
-        val horizontal: BubbleTextLayoutPreparer.Horizontal? = null,
-        val vertical: BubbleTextLayoutPreparer.Vertical? = null
-    )
-
-    private val entries = object : LinkedHashMap<Key, Entry>(maxEntries, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, Entry>?): Boolean =
+    private val entries = object : LinkedHashMap<Key, BubbleTextLayoutPreparer.Prepared>(maxEntries, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, BubbleTextLayoutPreparer.Prepared>?) =
             size > maxEntries
     }
 
     internal val size: Int get() = entries.size
 
-    fun horizontal(
-        text: String,
-        maxWidth: Int,
-        maxHeight: Int,
-        fillPercent: Int,
-        basePaint: TextPaint,
-        alignment: Layout.Alignment,
-        lineSpacing: Float = 0f
-    ): BubbleTextLayoutPreparer.Horizontal {
+    fun prepare(
+        mode: BubbleLayoutMode, text: String, maxWidth: Int, maxHeight: Int, fillPercent: Int,
+        basePaint: TextPaint, alignment: Layout.Alignment, lineSpacing: Float = 0f
+    ): BubbleTextLayoutPreparer.Prepared {
         val width = maxWidth.coerceAtLeast(1)
         val height = maxHeight.coerceAtLeast(1)
-        val key = key(text, width, height, fillPercent, false, basePaint, alignment, lineSpacing)
-        entries[key]?.horizontal?.let { cached ->
+        val key = key(text, width, height, fillPercent, mode, basePaint, alignment, lineSpacing)
+        entries[key]?.let { cached ->
             cached.paint.color = basePaint.color
             return cached
         }
-
-        return BubbleTextLayoutPreparer.horizontal(
-            text, width, height, fillPercent, basePaint, alignment, lineSpacing
-        ).also { entries[key] = Entry(horizontal = it) }
-    }
-
-    fun vertical(
-        text: String,
-        maxWidth: Int,
-        maxHeight: Int,
-        fillPercent: Int,
-        basePaint: TextPaint
-    ): BubbleTextLayoutPreparer.Vertical {
-        val width = maxWidth.coerceAtLeast(1)
-        val height = maxHeight.coerceAtLeast(1)
-        val key = key(text, width, height, fillPercent, true, basePaint, null, 0f)
-        entries[key]?.vertical?.let { cached ->
-            cached.paint.color = basePaint.color
-            return cached
-        }
-
-        return BubbleTextLayoutPreparer.vertical(text, width, height, fillPercent, basePaint)
-            .also { entries[key] = Entry(vertical = it) }
+        return BubbleTextLayoutPreparer.prepare(mode, text, width, height, fillPercent,
+            basePaint, alignment, lineSpacing).also { entries[key] = it }
     }
 
     fun clear() = entries.clear()
@@ -91,7 +61,7 @@ internal class BubbleTextLayoutCache(
         width: Int,
         height: Int,
         fillPercent: Int,
-        vertical: Boolean,
+        mode: BubbleLayoutMode,
         paint: TextPaint,
         alignment: Layout.Alignment?,
         lineSpacing: Float
@@ -100,7 +70,7 @@ internal class BubbleTextLayoutCache(
         width = width,
         height = height,
         fillPercent = fillPercent.coerceIn(20, 100),
-        vertical = vertical,
+        mode = mode,
         alignment = alignment,
         lineSpacing = lineSpacing,
         typeface = paint.typeface,

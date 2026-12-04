@@ -204,7 +204,7 @@ class ReaderInpaintDeviceTest {
                 view = FloatingTranslationView(context)
                 view.layout(0, 0, 200, 100)
                 view.setNormalBubbleRenderSettings(NormalBubbleRenderSettings(
-                    opacityPercent = 100, freeBubbleSizeAdjustPercent = 0, useHorizontalText = true,
+                    opacityPercent = 100, freeBubbleSizeAdjustPercent = 0,
                     freeBubbleOpacityPercent = 100, autoAdaptFreeBubbleColor = true, shrinkPercent = 0))
                 view.setDisplayRect(RectF(0f, 0f, 200f, 100f))
                 view.setSourceImageFile(file)

@@ -1,5 +1,6 @@
 package com.manga.translate.library
 
+import com.manga.translate.model.BubbleLayoutMode
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -12,6 +13,7 @@ import androidx.core.content.edit
 import androidx.documentfile.provider.DocumentFile
 import com.manga.translate.R
 import com.manga.translate.background.TranslationKeepAliveService
+import com.manga.translate.model.FolderReadingMode
 import com.manga.translate.model.TranslationResult
 import com.manga.translate.platform.AppLogger
 import com.manga.translate.platform.DeviceResourcePolicy
@@ -268,7 +270,7 @@ internal class LibraryExporter(
         } else {
             null
         }
-        val verticalLayoutEnabled = !preferencesGateway.getUseHorizontalText(folder)
+        val layoutMode = preferencesGateway.getBubbleLayoutMode(folder)
 
         val target = exportTarget(folder, exportFormat, exportTreeUri)
         if (!launchExportTask(target) exportTask@{
@@ -308,7 +310,7 @@ internal class LibraryExporter(
                             context = appContext,
                             folder = folder,
                             images = exportImages,
-                            verticalLayoutEnabled = verticalLayoutEnabled,
+                            layoutMode = layoutMode,
                             exportThreads = normalizeExportThreads(exportThreads),
                             exportTreeUri = exportTreeUri
                         ) { count ->
@@ -331,7 +333,7 @@ internal class LibraryExporter(
                             context = appContext,
                             folder = folder,
                             images = exportImages,
-                            verticalLayoutEnabled = verticalLayoutEnabled,
+                            layoutMode = layoutMode,
                             exportThreads = normalizeExportThreads(exportThreads),
                             exportTreeUri = exportTreeUri
                         ) { count ->
@@ -355,16 +357,16 @@ internal class LibraryExporter(
                         val hasFailures = AtomicBoolean(false)
 
                         coroutineScope {
-                            val tasks = exportImages.map { image ->
+                            val tasks = exportPages(folder, exportImages).map { page ->
                                 async(Dispatchers.IO) {
                                     semaphore.withPermit {
                                         val renderer = BubbleRenderer(appContext)
                                         val success = exportImageWithBubbles(
                                             appContext,
                                             renderer,
-                                            image,
+                                            page,
                                             folder.name,
-                                            verticalLayoutEnabled,
+                                            layoutMode,
                                             exportDir
                                         )
                                         if (!success) {
@@ -448,7 +450,7 @@ internal class LibraryExporter(
         } else {
             null
         }
-        val verticalLayoutEnabled = !preferencesGateway.getUseHorizontalText(collectionFolder)
+        val layoutMode = preferencesGateway.getBubbleLayoutMode(collectionFolder)
 
         val target = exportTarget(collectionFolder, exportFormat, exportTreeUri)
         if (!launchExportTask(target) {
@@ -466,7 +468,7 @@ internal class LibraryExporter(
                             context = appContext,
                             collectionName = collectionFolder.name,
                             chapterImages = chapterImages,
-                            verticalLayoutEnabled = verticalLayoutEnabled,
+                            layoutMode = layoutMode,
                             exportThreads = normalizeExportThreads(exportThreads),
                             exportTreeUri = exportTreeUri,
                             totalImages = allImages.size,
@@ -478,7 +480,7 @@ internal class LibraryExporter(
                             context = appContext,
                             collectionFolder = collectionFolder,
                             chapterImages = chapterImages,
-                            verticalLayoutEnabled = verticalLayoutEnabled,
+                            layoutMode = layoutMode,
                             exportThreads = normalizeExportThreads(exportThreads),
                             exportTreeUri = exportTreeUri,
                             exportTaskId = exportTaskId
@@ -498,7 +500,7 @@ internal class LibraryExporter(
                             context = appContext,
                             collectionFolder = collectionFolder,
                             chapterImages = chapterImages,
-                            verticalLayoutEnabled = verticalLayoutEnabled,
+                            layoutMode = layoutMode,
                             exportThreads = normalizeExportThreads(exportThreads),
                             exportTreeUri = exportTreeUri,
                             exportTaskId = exportTaskId
@@ -567,7 +569,7 @@ internal class LibraryExporter(
         context: Context,
         collectionName: String,
         chapterImages: List<Pair<File, List<File>>>,
-        verticalLayoutEnabled: Boolean,
+        layoutMode: BubbleLayoutMode,
         exportThreads: Int,
         exportTreeUri: Uri?,
         totalImages: Int,
@@ -597,7 +599,7 @@ internal class LibraryExporter(
 
         coroutineScope {
             val tasks = chapterImages.flatMap { (chapter, images) ->
-                images.map { image ->
+                exportPages(chapter, images).map { page ->
                     async(Dispatchers.IO) {
                         semaphore.withPermit {
                             val renderer = BubbleRenderer(context)
@@ -614,9 +616,9 @@ internal class LibraryExporter(
                             val success = exportImageWithBubbles(
                                 context,
                                 renderer,
-                                image,
+                                page,
                                 if (collectionDir != null) "" else "$collectionName/${chapter.name}",
-                                verticalLayoutEnabled,
+                                layoutMode,
                                 chapterExportDir
                             )
                             if (!success) {
@@ -657,7 +659,7 @@ internal class LibraryExporter(
         context: Context,
         collectionFolder: File,
         chapterImages: List<Pair<File, List<File>>>,
-        verticalLayoutEnabled: Boolean,
+        layoutMode: BubbleLayoutMode,
         exportThreads: Int,
         exportTreeUri: Uri?,
         exportTaskId: String
@@ -665,7 +667,7 @@ internal class LibraryExporter(
         val preparedEntries = prepareCollectionArchiveEntries(
             context = context,
             chapterImages = chapterImages,
-            verticalLayoutEnabled = verticalLayoutEnabled,
+            layoutMode = layoutMode,
             exportThreads = exportThreads,
             exportTaskId = exportTaskId
         ) ?: return CbzExportResult(success = false, pathHint = null)
@@ -689,7 +691,7 @@ internal class LibraryExporter(
         context: Context,
         collectionFolder: File,
         chapterImages: List<Pair<File, List<File>>>,
-        verticalLayoutEnabled: Boolean,
+        layoutMode: BubbleLayoutMode,
         exportThreads: Int,
         exportTreeUri: Uri?,
         exportTaskId: String
@@ -697,7 +699,7 @@ internal class LibraryExporter(
         val preparedEntries = prepareCollectionArchiveEntries(
             context = context,
             chapterImages = chapterImages,
-            verticalLayoutEnabled = verticalLayoutEnabled,
+            layoutMode = layoutMode,
             exportThreads = exportThreads,
             exportTaskId = exportTaskId
         ) ?: return CbzExportResult(success = false, pathHint = null)
@@ -803,12 +805,12 @@ internal class LibraryExporter(
     private suspend fun prepareCollectionArchiveEntries(
         context: Context,
         chapterImages: List<Pair<File, List<File>>>,
-        verticalLayoutEnabled: Boolean,
+        layoutMode: BubbleLayoutMode,
         exportThreads: Int,
         exportTaskId: String
     ): List<PreparedCbzEntry>? {
         val allImages = chapterImages.flatMap { (chapter, images) ->
-            images.map { chapter to it }
+            exportPages(chapter, images).map { chapter to it }
         }
         if (allImages.isEmpty()) return null
 
@@ -826,14 +828,14 @@ internal class LibraryExporter(
 
         return try {
             coroutineScope {
-                val tasks = allImages.mapIndexed { index, (chapter, image) ->
+                val tasks = allImages.mapIndexed { index, (chapter, page) ->
                     async(Dispatchers.IO) {
                         semaphore.withPermit {
                             val prepared = renderImageToTempFileWithPrefix(
                                 context = context,
-                                imageFile = image,
+                                page = page,
                                 prefix = chapter.name,
-                                verticalLayoutEnabled = verticalLayoutEnabled,
+                                layoutMode = layoutMode,
                                 tempDir = tempDir,
                                 index = index
                             )
@@ -872,13 +874,14 @@ internal class LibraryExporter(
 
     private suspend fun renderImageToTempFileWithPrefix(
         context: Context,
-        imageFile: File,
+        page: ExportPage,
         prefix: String,
-        verticalLayoutEnabled: Boolean,
+        layoutMode: BubbleLayoutMode,
         tempDir: File,
         index: Int
     ): PreparedCbzEntry? {
-        val translation = translationStore.load(imageFile)
+        val imageFile = page.image
+        val translation = page.loadTranslation(translationStore)
         val hasText = hasExportableTranslation(translation)
         val spec = storageBackend.resolveExportSpec(imageFile.name)
         val entryName = "$prefix/${spec.displayName}"
@@ -899,7 +902,7 @@ internal class LibraryExporter(
         var output: Bitmap? = null
         try {
             output = if (hasText && translation != null) {
-                renderer.render(bitmap, translation, verticalLayoutEnabled)
+                renderer.render(bitmap, translation, layoutMode, imageFile)
             } else {
                 bitmap
             }
@@ -934,12 +937,13 @@ internal class LibraryExporter(
     private suspend fun exportImageWithBubbles(
         context: Context,
         renderer: BubbleRenderer,
-        imageFile: File,
+        page: ExportPage,
         folderName: String,
-        verticalLayoutEnabled: Boolean,
+        layoutMode: BubbleLayoutMode,
         exportDir: DocumentFile?
     ): Boolean {
-        val translation = translationStore.load(imageFile)
+        val imageFile = page.image
+        val translation = page.loadTranslation(translationStore)
         val hasText = hasExportableTranslation(translation)
         val spec = storageBackend.resolveExportSpec(imageFile.name)
         val success = if (!hasText && canPassthroughOriginal(imageFile, spec)) {
@@ -953,7 +957,7 @@ internal class LibraryExporter(
         } else {
             val bitmap = BitmapFactory.decodeFile(imageFile.absolutePath) ?: return false
             val output = if (hasText && translation != null) {
-                renderer.render(bitmap, translation, verticalLayoutEnabled)
+                renderer.render(bitmap, translation, layoutMode, imageFile)
             } else {
                 bitmap
             }
@@ -976,6 +980,13 @@ internal class LibraryExporter(
             AppLogger.log("Library", "Export failed for ${imageFile.name}")
         }
         return success
+    }
+
+    private fun exportPages(folder: File, images: List<File>): List<ExportPage> {
+        val webtoon = preferencesGateway.getReadingMode(folder) == FolderReadingMode.WEBTOON_SCROLL
+        return images.mapIndexed { index, image ->
+            ExportPage(image, if (webtoon) images.getOrNull(index - 1) else null)
+        }
     }
 
     private fun hasExportableTranslation(translation: TranslationResult?): Boolean {
@@ -1007,16 +1018,16 @@ internal class LibraryExporter(
         context: Context,
         folder: File,
         images: List<File>,
-        verticalLayoutEnabled: Boolean,
+        layoutMode: BubbleLayoutMode,
         exportThreads: Int,
         exportTreeUri: Uri?,
         onProgress: suspend (Int) -> Unit
     ): CbzExportResult {
         val preparedEntries = prepareCbzEntries(
             context = context,
-            folderName = folder.name,
+            folder = folder,
             images = images,
-            verticalLayoutEnabled = verticalLayoutEnabled,
+            layoutMode = layoutMode,
             exportThreads = exportThreads,
             onProgress = onProgress
         ) ?: return CbzExportResult(success = false, pathHint = null)
@@ -1040,16 +1051,16 @@ internal class LibraryExporter(
         context: Context,
         folder: File,
         images: List<File>,
-        verticalLayoutEnabled: Boolean,
+        layoutMode: BubbleLayoutMode,
         exportThreads: Int,
         exportTreeUri: Uri?,
         onProgress: suspend (Int) -> Unit
     ): CbzExportResult {
         val preparedEntries = prepareCbzEntries(
             context = context,
-            folderName = folder.name,
+            folder = folder,
             images = images,
-            verticalLayoutEnabled = verticalLayoutEnabled,
+            layoutMode = layoutMode,
             exportThreads = exportThreads,
             onProgress = onProgress
         ) ?: return CbzExportResult(success = false, pathHint = null)
@@ -1221,13 +1232,13 @@ internal class LibraryExporter(
 
     private suspend fun prepareCbzEntries(
         context: Context,
-        folderName: String,
+        folder: File,
         images: List<File>,
-        verticalLayoutEnabled: Boolean,
+        layoutMode: BubbleLayoutMode,
         exportThreads: Int,
         onProgress: suspend (Int) -> Unit
     ): List<PreparedCbzEntry>? {
-        val tempDir = File(context.cacheDir, "cbz_export_${System.currentTimeMillis()}_$folderName")
+        val tempDir = File(context.cacheDir, "cbz_export_${System.currentTimeMillis()}_${folder.name}")
         if (!tempDir.exists() && !tempDir.mkdirs()) {
             AppLogger.log("Library", "Create CBZ temp directory failed: ${tempDir.absolutePath}")
             return null
@@ -1240,13 +1251,13 @@ internal class LibraryExporter(
 
         return try {
             coroutineScope {
-                val tasks = images.mapIndexed { index, image ->
+                val tasks = exportPages(folder, images).mapIndexed { index, page ->
                     async(Dispatchers.IO) {
                         semaphore.withPermit {
                             val prepared = renderImageToTempFile(
                                 context = context,
-                                imageFile = image,
-                                verticalLayoutEnabled = verticalLayoutEnabled,
+                                page = page,
+                                layoutMode = layoutMode,
                                 tempDir = tempDir,
                                 index = index
                             )
@@ -1275,12 +1286,13 @@ internal class LibraryExporter(
 
     private suspend fun renderImageToTempFile(
         context: Context,
-        imageFile: File,
-        verticalLayoutEnabled: Boolean,
+        page: ExportPage,
+        layoutMode: BubbleLayoutMode,
         tempDir: File,
         index: Int
     ): PreparedCbzEntry? {
-        val translation = translationStore.load(imageFile)
+        val imageFile = page.image
+        val translation = page.loadTranslation(translationStore)
         val hasText = hasExportableTranslation(translation)
         val spec = storageBackend.resolveExportSpec(imageFile.name)
         val tempFile = File(tempDir, "entry_$index")
@@ -1300,7 +1312,7 @@ internal class LibraryExporter(
         var output: Bitmap? = null
         try {
             output = if (hasText && translation != null) {
-                renderer.render(bitmap, translation, verticalLayoutEnabled)
+                renderer.render(bitmap, translation, layoutMode, imageFile)
             } else {
                 bitmap
             }

@@ -1,5 +1,6 @@
 package com.manga.translate
 
+import com.manga.translate.model.BubbleLayoutMode
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.RectF
@@ -73,7 +74,7 @@ class WebtoonDisplayUpdateTest {
         try {
             var boundsReady = false
             adapter.onDisplayStructureChanged = { boundsReady = true }
-            adapter.submit(listOf(image), true, settings)
+            adapter.submit(listOf(image), BubbleLayoutMode.VERTICAL, settings)
             await("image bounds") { boundsReady }
             list.adapter = adapter
             activity.setContentView(list)
@@ -93,7 +94,7 @@ class WebtoonDisplayUpdateTest {
             store.save(image, oldTranslation.copy(bubbles = listOf(newBubble)))
             val newSettings = settings.copy(opacityPercent = 47)
             adapter.notifyTranslationChanged(image.absolutePath)
-            adapter.submit(listOf(image), false, newSettings)
+            adapter.submit(listOf(image), BubbleLayoutMode.HORIZONTAL, newSettings)
             layout(list)
             await("new translation while decode is blocked") {
                 adapter.findBoundPageSnapshot(image.absolutePath)?.translation?.bubbles == listOf(newBubble)

@@ -47,8 +47,8 @@
     <string name="api_url_required">Please fill in the API address first</string>
     <string name="missing_api_settings">Please fill in the API address and Key in the settings first</string>
     <string name="missing_translate_api_settings">Please fill in the API address, Key and model name in the settings first</string>
-    <string name="text_layout_horizontal">Comics use horizontal layout</string>
-    <string name="bubble_vertical_text">Use vertical layout for bubbles</string>
+    <string name="text_layout_horizontal">Prefer horizontal text in manga</string>
+    <string name="bubble_vertical_text">Prefer vertical bubble text</string>
     <string name="model_io_logging">Print AI model input and output</string>
     <string name="theme_setting_button">Theme Settings</string>
     <string name="theme_setting_title">Theme Settings</string>
@@ -197,7 +197,7 @@
     <string name="floating_bubble_shape_hint">Bubble box shape</string>
     <string name="floating_bubble_shape_rectangle">Rectangle</string>
     <string name="floating_bubble_shape_inscribed_ellipse">Inscribed Ellipse</string>
-    <string name="floating_bubble_horizontal_text">Use horizontal layout for floating windows</string>
+    <string name="floating_bubble_horizontal_text">Prefer horizontal text in the overlay</string>
     <string name="floating_api_url_hint">Floating window translation API address</string>
     <string name="floating_api_key_hint">Floating window translation API Key</string>
     <string name="floating_model_name_hint">Floating window translation model name</string>
@@ -356,6 +356,12 @@
     <string name="folder_import_chapters">Import subsections</string>
     <string name="folder_export_collection">Export Collection</string>
     <string name="folder_export">Export Manga</string>
+    <string name="folder_typeset">Typeset folder</string>
+    <string name="folder_typeset_disable">Turn off typesetting</string>
+    <string name="typeset_rebuilding">Rebuilding typesetting overlay…</string>
+    <string name="typeset_progress">Typesetting page %1$d of %2$d…</string>
+    <string name="typeset_empty">This folder has no text to typeset.</string>
+    <string name="typeset_failed">Typesetting failed. Please try again.</string>
     <string name="folder_translate">Translate</string>
     <string name="folder_read">Start Reading</string>
     <string name="folder_back">Back</string>
@@ -392,8 +398,9 @@
     <string name="folder_bubble_layout_setting">Bubble Layout</string>
     <string name="folder_bubble_layout_title">Choose Bubble Layout</string>
     <string name="folder_bubble_layout_format">Bubble layout: %1$s</string>
-    <string name="folder_bubble_layout_vertical">Vertical layout</string>
-    <string name="folder_bubble_layout_horizontal">Horizontal layout</string>
+    <string name="folder_bubble_layout_vertical">Prefer vertical</string>
+    <string name="folder_bubble_layout_auto">Automatic layout</string>
+    <string name="folder_bubble_layout_horizontal">Prefer horizontal</string>
     <string name="folder_language_setting">Language setting: %1$s</string>
     <string name="folder_language_setting_title">Choose Translation Language</string>
     <string name="folder_language_to_target">Translate to %1$s</string>

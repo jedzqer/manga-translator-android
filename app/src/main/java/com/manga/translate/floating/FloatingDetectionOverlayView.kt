@@ -22,9 +22,11 @@ import com.manga.translate.model.BubbleTranslation
 import com.manga.translate.rendering.BubbleColorSampler
 import com.manga.translate.rendering.BubbleFontResolver
 import com.manga.translate.rendering.BubbleShapePaths
+import com.manga.translate.rendering.BubbleTextAvoidance
 import com.manga.translate.rendering.BubbleTextColorResolver
 import com.manga.translate.rendering.BubbleTextLayoutCache
 import com.manga.translate.rendering.BubbleTextScaling
+import com.manga.translate.rendering.BubbleTextLayoutPreparer
 import com.manga.translate.rendering.VerticalTextRenderer
 import com.manga.translate.settings.FloatingBubbleRenderSettings
 import com.manga.translate.settings.FloatingBubbleShape
@@ -452,9 +454,21 @@ class FloatingDetectionOverlayView @JvmOverloads constructor(
         canvas.restoreToCount(checkpoint)
     }
 
+    private fun displayText(bubble: BubbleTranslation) =
+        bubble.text.ifBlank { context.getString(R.string.floating_bubble_placeholder) }
+
     private fun drawBubbles(canvas: Canvas) {
         val radius = cornerRadius()
-        for (bubble in bubbles) {
+        val avoidance = BubbleTextAvoidance(textLayoutCache, bubbleRenderSettings.layoutMode,
+            textPaint, Layout.Alignment.ALIGN_NORMAL)
+        val textAreas = bubbles.mapIndexed { index, bubble ->
+            resolveBubbleDisplayPath(bubble, radius)
+            BubbleTextScaling.resolveTextRect(bubblePath).also {
+                avoidance.add(index, it, displayText(bubble), bubbleRenderSettings.textFillPercent)
+            }
+        }
+        avoidance.resolve()
+        for ((index, bubble) in bubbles.withIndex()) {
             val rect = bubble.rect
             resolveBubbleDisplayPath(bubble, radius)
             bubblePath.computeBounds(sourceRect, true)
@@ -467,34 +481,23 @@ class FloatingDetectionOverlayView @JvmOverloads constructor(
                 updateDisplayRect(tempRect, tempRect)
                 drawDeleteIcon(canvas, tempRect)
             }
-            val text = bubble.text.ifBlank { context.getString(R.string.floating_bubble_placeholder) }
-            val textRect = BubbleTextScaling.resolveTextRect(bubblePath)
+            val text = displayText(bubble)
+            val textRect = avoidance.rect(index, textAreas[index])
             if (textRect.width() <= 0f || textRect.height() <= 0f) continue
-            if (bubbleRenderSettings.useHorizontalText) {
-                val textLayout = textLayoutCache.horizontal(
-                    text = text,
-                    maxWidth = textRect.width().toInt().coerceAtLeast(1),
-                    maxHeight = textRect.height().toInt().coerceAtLeast(1),
-                    fillPercent = bubbleRenderSettings.textFillPercent,
-                    basePaint = textPaint,
-                    alignment = Layout.Alignment.ALIGN_NORMAL
-                )
+            val textLayout = textLayoutCache.prepare(
+                bubbleRenderSettings.layoutMode, text,
+                textRect.width().toInt(), textRect.height().toInt(), bubbleRenderSettings.textFillPercent,
+                textPaint, Layout.Alignment.ALIGN_NORMAL)
+            if (textLayout is BubbleTextLayoutPreparer.Horizontal) {
                 canvas.withClip(textRect) {
                     withTranslation(textRect.centerX(), textRect.centerY()) {
                         translate(-textLayout.layout.width / 2f, -textLayout.layout.height / 2f)
                         textLayout.layout.draw(this)
                     }
                 }
-            } else {
+            } else if (textLayout is BubbleTextLayoutPreparer.Vertical) {
                 canvas.withClip(textRect) {
-                    val layout = textLayoutCache.vertical(
-                        text = text,
-                        maxWidth = textRect.width().toInt().coerceAtLeast(1),
-                        maxHeight = textRect.height().toInt().coerceAtLeast(1),
-                        fillPercent = bubbleRenderSettings.textFillPercent,
-                        basePaint = textPaint
-                    )
-                    VerticalTextRenderer.draw(this, textRect, layout.paint, layout.layout)
+                    VerticalTextRenderer.draw(this, textRect, textLayout.paint, textLayout.layout)
                 }
             }
         }

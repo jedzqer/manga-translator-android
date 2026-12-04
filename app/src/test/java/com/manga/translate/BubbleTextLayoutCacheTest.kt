@@ -1,5 +1,6 @@
 package com.manga.translate
 
+import com.manga.translate.model.BubbleLayoutMode
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -27,6 +28,60 @@ import java.util.Locale
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BubbleTextLayoutCacheTest {
+    private fun BubbleTextLayoutCache.horizontal(text: String, width: Int, height: Int, fill: Int,
+        paint: TextPaint, alignment: Layout.Alignment, lineSpacing: Float = 0f) =
+        prepare(BubbleLayoutMode.HORIZONTAL, text, width, height, fill, paint, alignment, lineSpacing)
+            as BubbleTextLayoutPreparer.Horizontal
+
+    private fun BubbleTextLayoutCache.vertical(text: String, width: Int, height: Int, fill: Int, paint: TextPaint) =
+        prepare(BubbleLayoutMode.VERTICAL, text, width, height, fill, paint, Layout.Alignment.ALIGN_CENTER)
+            as BubbleTextLayoutPreparer.Vertical
+
+    @Test
+    fun autoUsesOneColumnForTallIdeographicDialogueAndRowsForWordSpacedText() {
+        val cache = BubbleTextLayoutCache()
+        fun auto(text: String, width: Int = 42) = cache.prepare(BubbleLayoutMode.AUTO, text,
+            width, 320, 100, TextPaint(), Layout.Alignment.ALIGN_CENTER)
+        for (text in listOf("你到底在做什么", "どうしたのかな")) {
+            assertEquals(1, (auto(text) as BubbleTextLayoutPreparer.Vertical).layout.columns)
+            assertTrue(auto(text, 320) is BubbleTextLayoutPreparer.Horizontal)
+        }
+        for (text in listOf("What happened?", "Что случилось?", "O que aconteceu?", "무슨 일이야?")) {
+            assertTrue(auto(text) is BubbleTextLayoutPreparer.Horizontal)
+            assertTrue(cache.prepare(BubbleLayoutMode.VERTICAL, text, 35, 240, 100, TextPaint(),
+                Layout.Alignment.ALIGN_CENTER) is BubbleTextLayoutPreparer.Horizontal)
+        }
+        assertEquals("무슨 일이야?", BubbleTextScaling.prepareTextForLayout("무슨\n일이야?"))
+    }
+
+    @Test
+    fun directionPreferencesCanYieldToBubbleGeometryAtAnyDensity() {
+        val cache = BubbleTextLayoutCache()
+        for (fill in listOf(60, 100)) {
+            fun layout(mode: BubbleLayoutMode, width: Int, height: Int) =
+                cache.prepare(mode, "你到底在做什么", width, height, fill, TextPaint(), Layout.Alignment.ALIGN_CENTER)
+            assertTrue(layout(BubbleLayoutMode.HORIZONTAL, 32, 320) is BubbleTextLayoutPreparer.Vertical)
+            assertTrue(layout(BubbleLayoutMode.VERTICAL, 320, 32) is BubbleTextLayoutPreparer.Horizontal)
+            assertTrue(layout(BubbleLayoutMode.VERTICAL, 100, 150) is BubbleTextLayoutPreparer.Vertical)
+            assertTrue(layout(BubbleLayoutMode.HORIZONTAL, 100, 150) is BubbleTextLayoutPreparer.Horizontal)
+        }
+    }
+
+    @Test
+    fun tinyBubbleUsesTheLargerFittingOrientationEvenWhenItNeedsExtraLines() {
+        val cache = BubbleTextLayoutCache()
+        val paint = TextPaint()
+        val text = "我也不知道该怎么办了。".repeat(3)
+        for ((width, height) in listOf(18 to 75, 60 to 28)) {
+            fun layout(mode: BubbleLayoutMode) = cache.prepare(mode, text, width, height,
+                100, paint, Layout.Alignment.ALIGN_CENTER)
+            val largest = maxOf(layout(BubbleLayoutMode.HORIZONTAL).paint.textSize,
+                layout(BubbleLayoutMode.VERTICAL).paint.textSize)
+            assertTrue(largest < BubbleTextScaling.READABLE_TEXT_SIZE_PX)
+            assertEquals(largest, layout(BubbleLayoutMode.AUTO).paint.textSize, 0f)
+        }
+    }
+
     @Test
     fun repeatedDrawsReuseLayoutsAndRefreshColorInBothDirections() {
         val cache = BubbleTextLayoutCache()
@@ -129,7 +184,8 @@ class BubbleTextLayoutCacheTest {
         for (text in listOf("ラ－12", "ラー12", "価格は－12円。")) {
             for (width in listOf(40, 80, 160)) {
                 val cached = cache.vertical(text, width, 100, 100, paint)
-                val exported = BubbleTextLayoutPreparer.vertical(text, width, 100, 100, paint)
+                val exported = BubbleTextLayoutPreparer.prepare(BubbleLayoutMode.VERTICAL, text, width, 100, 100, paint,
+                    Layout.Alignment.ALIGN_CENTER) as BubbleTextLayoutPreparer.Vertical
                 val expected = VerticalTextLayoutCalculator.build(
                     TextPaint(), text, width, 100, cached.paint.textSize
                 )
@@ -164,7 +220,7 @@ class BubbleTextLayoutCacheTest {
     fun cachedDrawsMatchFreshExportPreparationAfterOtherBubblesAndColorChanges() {
         val cache = BubbleTextLayoutCache()
         val paint = TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        val text = "A long translation\nwith punctuation (!).\n\nSecond paragraph."
+        val text = "第一段（！）。\n\n第二段。"
         val width = 95
         val height = 240
         val horizontal = cache.horizontal(text, width, height, 80, paint, Layout.Alignment.ALIGN_CENTER)
@@ -177,10 +233,11 @@ class BubbleTextLayoutCacheTest {
         fun bitmap(draw: (Canvas) -> Unit): Bitmap =
             Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { draw(Canvas(it)) }
         val cachedHorizontal = cache.horizontal(text, width, height, 80, paint, Layout.Alignment.ALIGN_CENTER)
-        val freshHorizontal = BubbleTextLayoutPreparer.horizontal(text, width, height, 80, paint,
-            Layout.Alignment.ALIGN_CENTER)
+        val freshHorizontal = BubbleTextLayoutPreparer.prepare(BubbleLayoutMode.HORIZONTAL, text, width, height, 80, paint,
+            Layout.Alignment.ALIGN_CENTER) as BubbleTextLayoutPreparer.Horizontal
         val cachedVertical = cache.vertical(text, width, height, 80, paint)
-        val freshVertical = BubbleTextLayoutPreparer.vertical(text, width, height, 80, paint)
+        val freshVertical = BubbleTextLayoutPreparer.prepare(BubbleLayoutMode.VERTICAL, text, width, height, 80, paint,
+            Layout.Alignment.ALIGN_CENTER) as BubbleTextLayoutPreparer.Vertical
         assertSame(horizontal, cachedHorizontal)
         assertSame(vertical, cachedVertical)
         assertTrue(bitmap { cachedHorizontal.layout.draw(it) }.sameAs(bitmap { freshHorizontal.layout.draw(it) }))

@@ -9,7 +9,7 @@ import com.manga.translate.model.TranslationLanguage
 import com.manga.translate.model.TranslationMetadata
 import com.manga.translate.model.TranslationResult
 import com.manga.translate.model.deriveStatus
-import com.manga.translate.reader.projectPreviousSpillBubbles
+import com.manga.translate.rendering.projectPreviousSpillBubbles
 import com.manga.translate.rendering.BubbleShapePaths
 import com.manga.translate.translation.CrossPageBubbleMerger
 import com.manga.translate.model.OcrBubble

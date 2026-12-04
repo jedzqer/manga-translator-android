@@ -17,12 +17,19 @@ android {
         !keyAliasProp.isNullOrBlank() &&
         !keyPasswordProp.isNullOrBlank()
 
+    ndkVersion = "27.1.12297006"
+    externalNativeBuild.cmake {
+        path = file("src/main/cpp/CMakeLists.txt")
+        version = "3.22.1"
+    }
+
     defaultConfig {
+        externalNativeBuild.cmake.arguments += "-DANDROID_STL=c++_shared"
         applicationId = "com.manga.translate.v3"
         minSdk = 24
         targetSdk = 37
-        versionCode = 138
-        versionName = "3.9.2"
+        versionCode = 139
+        versionName = "3.9.3"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -76,6 +83,7 @@ android {
     }
 
     buildFeatures {
+        prefab = true
         buildConfig = true
         viewBinding = true
     }
@@ -104,6 +112,14 @@ android {
     androidResources { noCompress += "tflite" }
 
     sourceSets["main"].assets.directories.addAll(listOf("src/main/assets", "../assets"))
+}
+
+// The API 28 rendering suite exercises Android graphics on an x86_64 AVD.
+androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+    if (providers.gradleProperty("qaDeviceTest").orNull == "true" &&
+        providers.gradleProperty("qaEmulatorGraphics").orNull == "true") {
+        variant.packaging.jniLibs.excludes.add("**/*.so")
+    }
 }
 
 kotlin {

@@ -1,31 +1,73 @@
 package com.manga.translate.rendering
 
+import com.manga.translate.model.BubbleLayoutMode
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 
 /** Stateless preparation shared by View caches and one-shot export rendering. */
 internal object BubbleTextLayoutPreparer {
-    data class Horizontal(val layout: StaticLayout, val paint: TextPaint)
-    data class Vertical(val layout: VerticalTextLayout, val paint: TextPaint)
+    sealed interface Prepared { val paint: TextPaint }
+    data class Horizontal(val layout: StaticLayout, override val paint: TextPaint) : Prepared
+    data class Vertical(val layout: VerticalTextLayout, override val paint: TextPaint) : Prepared
 
-    fun horizontal(
-        text: String,
-        maxWidth: Int,
-        maxHeight: Int,
+    fun prepare(
+        mode: BubbleLayoutMode, text: String, width: Int, height: Int,
+        fillPercent: Int, paint: TextPaint, alignment: Layout.Alignment, lineSpacing: Float = 0f
+    ): Prepared {
+        val typography = BubbleTypography.forText(text)
+        val content = BubbleTextScaling.prepareTextForLayout(text, typography)
+        fun rows(fill: Int) = horizontal(content, width, height, fill, paint, alignment, lineSpacing, typography)
+        fun columns(fill: Int) = vertical(content, width, height, fill, paint)
+
+        if (typography != BubbleTypography.IDEOGRAPHIC) return rows(fillPercent)
+
+        // Compare before applying density so the fill slider cannot change direction.
+        val horizontal = rows(100)
+        val horizontalFits = BubbleTextScaling.layoutFits(horizontal.layout, width, height)
+        val lines = horizontal.layout.lineCount
+        val cramped = horizontal.paint.textSize < BubbleTextScaling.READABLE_TEXT_SIZE_PX
+        val fragmented = BubbleTypography.isTall(width, height) &&
+            lines >= 3 && content.codePointCount(0, content.length) <= 2.5f * lines
+        if (mode == BubbleLayoutMode.VERTICAL || cramped || fragmented || !horizontalFits) {
+            val vertical = columns(100)
+            val rowSize = horizontal.paint.textSize
+            val columnSize = vertical.paint.textSize
+            val preferColumns = when {
+                !horizontalFits -> true
+                mode == BubbleLayoutMode.VERTICAL -> {
+                    val crampedColumns = columnSize < BubbleTextScaling.READABLE_TEXT_SIZE_PX
+                    val wideAndFragmented = BubbleTypography.isTall(height, width) && vertical.layout.columns >= 3
+                    !(crampedColumns && rowSize > columnSize || wideAndFragmented && rowSize >= columnSize)
+                }
+                cramped -> columnSize > rowSize
+                else -> vertical.layout.columns == 1 && columnSize >= BubbleTextScaling.READABLE_TEXT_SIZE_PX &&
+                    columnSize >= rowSize * (if (mode == BubbleLayoutMode.HORIZONTAL) 1f else BubbleTypography.SINGLE_COLUMN_SIZE_RATIO)
+            }
+            if (vertical.layout.fits && preferColumns) {
+                return if (fillPercent == 100) vertical else columns(fillPercent)
+            }
+        }
+        return if (fillPercent == 100) horizontal else rows(fillPercent)
+    }
+
+    private fun horizontal(
+        preparedText: String,
+        width: Int,
+        height: Int,
         fillPercent: Int,
         basePaint: TextPaint,
         alignment: Layout.Alignment,
-        lineSpacing: Float = 0f
+        lineSpacing: Float,
+        typography: BubbleTypography
     ): Horizontal {
-        val width = maxWidth.coerceAtLeast(1)
-        val height = maxHeight.coerceAtLeast(1)
-        val preparedText = BubbleTextScaling.prepareTextForLayout(text)
         // Search layouts are temporary; only the final layout retains this dedicated paint.
         val paint = TextPaint(basePaint)
         fun buildLayout(content: String, availableWidth: Int, size: Float): StaticLayout {
             paint.textSize = size
             return StaticLayout.Builder.obtain(content, 0, content.length, paint, availableWidth)
+                .setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED)
+                .setHyphenationFrequency(typography.hyphenation)
                 .setAlignment(alignment)
                 .setIncludePad(false)
                 .setLineSpacing(lineSpacing, 1f)
@@ -42,17 +84,13 @@ internal object BubbleTextLayoutPreparer {
         return Horizontal(buildLayout(preparedText, width, textSize), paint)
     }
 
-    fun vertical(
-        text: String,
-        maxWidth: Int,
-        maxHeight: Int,
+    private fun vertical(
+        preparedText: String,
+        width: Int,
+        height: Int,
         fillPercent: Int,
         basePaint: TextPaint
     ): Vertical {
-        val width = maxWidth.coerceAtLeast(1)
-        val height = maxHeight.coerceAtLeast(1)
-        // Preserve original symbols: full-width minus and kana long vowel share a vertical glyph.
-        val preparedText = BubbleTextScaling.prepareTextForLayout(text)
         val paint = TextPaint(basePaint)
         val textSize = BubbleTextScaling.findAutoVerticalTextSize(width, height, fillPercent) { size ->
             VerticalTextLayoutCalculator.build(paint, preparedText, width, height, size)

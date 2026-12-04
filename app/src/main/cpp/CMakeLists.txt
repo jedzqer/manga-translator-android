@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.22)
+project(typeset_fsr LANGUAGES CXX)
+find_package(OpenCV REQUIRED CONFIG)
+add_library(typeset_fsr SHARED fsr/inpainting.cpp)
+target_link_libraries(typeset_fsr PRIVATE OpenCV::opencv_java4)
+target_compile_features(typeset_fsr PRIVATE cxx_std_17)
+target_compile_options(typeset_fsr PRIVATE -O2)
+target_link_options(typeset_fsr PRIVATE "-Wl,-z,max-page-size=16384")

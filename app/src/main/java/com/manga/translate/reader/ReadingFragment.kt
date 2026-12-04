@@ -1,5 +1,6 @@
 package com.manga.translate.reader
 
+import com.manga.translate.model.BubbleLayoutMode
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -662,7 +663,7 @@ class ReadingFragment : Fragment() {
             val bubbleRenderSettings = settingsStore.loadNormalBubbleRenderSettings()
             webtoonAdapter.submit(
                 images = emptyList(),
-                verticalLayoutEnabled = !useHorizontalText(),
+                layoutMode = bubbleLayoutMode(),
                 bubbleRenderSettings = bubbleRenderSettings
             )
             syncWebtoonEditSession()
@@ -675,7 +676,7 @@ class ReadingFragment : Fragment() {
         val bubbleRenderSettings = settingsStore.loadNormalBubbleRenderSettings()
         webtoonAdapter.submit(
             images = images,
-            verticalLayoutEnabled = !useHorizontalText(),
+            layoutMode = bubbleLayoutMode(),
             bubbleRenderSettings = bubbleRenderSettings
         )
         syncWebtoonEditSession()
@@ -1038,13 +1039,12 @@ class ReadingFragment : Fragment() {
         return shouldUseLongImageTiling(width, height)
     }
 
-    private fun useHorizontalText(): Boolean = readingSessionViewModel.state.value.currentFolder?.let {
-        appContainer.libraryPreferencesGateway.getUseHorizontalText(it)
-    } ?: settingsStore.loadNormalBubbleRenderSettings().useHorizontalText
+    private fun bubbleLayoutMode() = readingSessionViewModel.state.value.currentFolder?.let {
+        appContainer.libraryPreferencesGateway.getBubbleLayoutMode(it)
+    } ?: BubbleLayoutMode.AUTO
 
     private fun applyTextLayoutSetting() {
-        val useHorizontal = useHorizontalText()
-        binding.translationOverlay.setVerticalLayoutEnabled(!useHorizontal)
+        binding.translationOverlay.setBubbleLayoutMode(bubbleLayoutMode())
         if (folderReadingMode == FolderReadingMode.WEBTOON_SCROLL) {
             refreshWebtoonAdapterPresentation()
         }
@@ -1237,7 +1237,7 @@ class ReadingFragment : Fragment() {
         val images = readingSessionViewModel.state.value.images.orEmpty()
         webtoonAdapter.submit(
             images = images,
-            verticalLayoutEnabled = !useHorizontalText(),
+            layoutMode = bubbleLayoutMode(),
             bubbleRenderSettings = settingsStore.loadNormalBubbleRenderSettings()
         )
         syncWebtoonEditSession()

@@ -1,5 +1,6 @@
 package com.manga.translate
 
+import com.manga.translate.model.BubbleLayoutMode
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -24,7 +25,7 @@ class ReaderBubbleDrawingDeviceTest {
         val pageHeight = 320
         val frame = Bitmap.createBitmap(pageWidth, pageHeight, Bitmap.Config.ARGB_8888)
         val bubble = BubbleTranslation.translated(
-            1, RectF(30f, 30f, 210f, 290f), "Translated dialogue", BubbleSource.BUBBLE_DETECTOR
+            1, RectF(30f, 30f, 210f, 290f), "你到底在做什么", BubbleSource.BUBBLE_DETECTOR
         )
         val translation = TranslationResult("page.png", pageWidth, pageHeight, listOf(bubble))
         try {
@@ -40,9 +41,8 @@ class ReaderBubbleDrawingDeviceTest {
                         opacityPercent = 0,
                         freeBubbleSizeAdjustPercent = 0,
                         freeBubbleOpacityPercent = 0,
-                        useHorizontalText = horizontal
                     ))
-                    view.setVerticalLayoutEnabled(!horizontal)
+                    view.setBubbleLayoutMode(BubbleLayoutMode.fromHorizontal(horizontal))
                     frame.eraseColor(Color.WHITE)
                     view.draw(Canvas(frame))
 

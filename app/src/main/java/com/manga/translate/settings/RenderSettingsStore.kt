@@ -1,5 +1,6 @@
 package com.manga.translate.settings
 
+import com.manga.translate.model.BubbleLayoutMode
 import com.manga.translate.rendering.BubbleFont
 
 internal class RenderSettingsStore(
@@ -30,16 +31,6 @@ internal class RenderSettingsStore(
                     settings.customFontFileName
                 )
                 .putBoolean(SettingsStore.KEY_BUBBLE_FONT_BOLD, settings.isBold)
-        }
-    }
-
-    fun loadUseHorizontalText(): Boolean {
-        return storage.prefs.getBoolean(SettingsStore.KEY_HORIZONTAL_TEXT, true)
-    }
-
-    fun saveUseHorizontalText(enabled: Boolean) {
-        storage.editSettings(setOf(SettingsStore.KEY_HORIZONTAL_TEXT)) {
-            putBoolean(SettingsStore.KEY_HORIZONTAL_TEXT, enabled)
         }
     }
 
@@ -74,7 +65,6 @@ internal class RenderSettingsStore(
                 SettingsStore.MIN_TRANSLATION_BUBBLE_OPACITY_PERCENT,
                 SettingsStore.MAX_TRANSLATION_BUBBLE_OPACITY_PERCENT
             ),
-            useHorizontalText = loadUseHorizontalText(),
             autoAdaptBubbleColor = storage.prefs.getBoolean(
                 SettingsStore.KEY_NORMAL_BUBBLE_AUTO_ADAPT_COLOR,
                 SettingsStore.DEFAULT_NORMAL_BUBBLE_AUTO_ADAPT_COLOR
@@ -100,8 +90,7 @@ internal class RenderSettingsStore(
                 SettingsStore.KEY_NORMAL_FREE_BUBBLE_SIZE_ADJUST_PERCENT,
                 SettingsStore.KEY_NORMAL_FREE_BUBBLE_OPACITY_PERCENT,
                 SettingsStore.KEY_NORMAL_BUBBLE_AUTO_ADAPT_COLOR,
-                SettingsStore.KEY_NORMAL_FREE_BUBBLE_AUTO_ADAPT_COLOR,
-                SettingsStore.KEY_HORIZONTAL_TEXT
+                SettingsStore.KEY_NORMAL_FREE_BUBBLE_AUTO_ADAPT_COLOR
             )
         ) {
             putInt(
@@ -141,7 +130,6 @@ internal class RenderSettingsStore(
                         SettingsStore.MAX_TRANSLATION_BUBBLE_OPACITY_PERCENT
                     )
                 )
-                .putBoolean(SettingsStore.KEY_HORIZONTAL_TEXT, settings.useHorizontalText)
                 .putBoolean(
                     SettingsStore.KEY_NORMAL_BUBBLE_AUTO_ADAPT_COLOR,
                     settings.autoAdaptBubbleColor
@@ -173,10 +161,8 @@ internal class RenderSettingsStore(
                     FloatingBubbleShape.RECTANGLE.prefValue
                 )
             ),
-            useHorizontalText = storage.prefs.getBoolean(
-                SettingsStore.KEY_FLOATING_BUBBLE_HORIZONTAL_TEXT,
-                true
-            ),
+            layoutMode = BubbleLayoutMode.fromPreference(storage.appContext,
+                storage.prefs.getString(SettingsStore.KEY_FLOATING_BUBBLE_LAYOUT_MODE, null)),
             autoAdaptBubbleColor = storage.prefs.getBoolean(
                 SettingsStore.KEY_FLOATING_BUBBLE_AUTO_ADAPT_COLOR,
                 SettingsStore.DEFAULT_FLOATING_BUBBLE_AUTO_ADAPT_COLOR
@@ -195,7 +181,7 @@ internal class RenderSettingsStore(
                 SettingsStore.KEY_FLOATING_BUBBLE_SIZE_ADJUST_PERCENT,
                 SettingsStore.KEY_FLOATING_BUBBLE_OPACITY_PERCENT,
                 SettingsStore.KEY_FLOATING_BUBBLE_SHAPE,
-                SettingsStore.KEY_FLOATING_BUBBLE_HORIZONTAL_TEXT,
+                SettingsStore.KEY_FLOATING_BUBBLE_LAYOUT_MODE,
                 SettingsStore.KEY_FLOATING_BUBBLE_AUTO_ADAPT_COLOR
             )
         ) {
@@ -220,13 +206,12 @@ internal class RenderSettingsStore(
                 )
                 .putString(SettingsStore.KEY_FLOATING_BUBBLE_SHAPE, settings.shape.prefValue)
                 .putBoolean(
-                    SettingsStore.KEY_FLOATING_BUBBLE_HORIZONTAL_TEXT,
-                    settings.useHorizontalText
-                )
-                .putBoolean(
                     SettingsStore.KEY_FLOATING_BUBBLE_AUTO_ADAPT_COLOR,
                     settings.autoAdaptBubbleColor
                 )
+            if (BubbleLayoutMode.allowsDirectionPreference(storage.appContext)) {
+                putString(SettingsStore.KEY_FLOATING_BUBBLE_LAYOUT_MODE, settings.layoutMode.name)
+            }
         }
     }
 

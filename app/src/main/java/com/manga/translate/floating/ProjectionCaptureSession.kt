@@ -178,7 +178,7 @@ internal class ProjectionCaptureSession(
                     val captured = acquireLatestBitmap(availableReader) ?: return@OnImageAvailableListener
                     clearImageReaderListener(availableReader)
                     pendingCapture = null
-                    continuation.resume(captured) { _, value, _ -> value?.recycleSafely() }
+                    continuation.resume(captured) { _, value, _ -> value.recycleSafely() }
                 }
                 reader.setOnImageAvailableListener(listener, mainHandler)
                 continuation.invokeOnCancellation {

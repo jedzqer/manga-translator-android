@@ -1,6 +1,6 @@
 package com.manga.translate.library
 
-import com.manga.translate.di.appContainer
+import com.manga.translate.model.BubbleLayoutMode
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.BitmapFactory
@@ -18,6 +18,12 @@ internal class LibraryPreferencesGateway(
     private val prefs: SharedPreferences,
     private val repository: LibraryRepository
 ) {
+    fun isTypesettingEnabled(folder: File) = prefs.getBoolean(typesetPrefix + folder.absolutePath, false)
+
+    fun setTypesettingEnabled(folder: File, enabled: Boolean) {
+        prefs.edit { putBoolean(typesetPrefix + folder.absolutePath, enabled) }
+    }
+
     /** Null follows the global setting; an empty string is an explicit local style. */
     fun getTranslationStyle(folder: File): String? =
         prefs.getString(translationStyleKeyPrefix + settingsFolder(folder).absolutePath, null)
@@ -82,13 +88,14 @@ internal class LibraryPreferencesGateway(
         )
     }
 
-    fun getUseHorizontalText(folder: File): Boolean = prefs.getBoolean(
-        horizontalTextKeyPrefix + settingsFolder(folder).absolutePath,
-        context.appContainer.settingsStore.loadNormalBubbleRenderSettings().useHorizontalText
-    )
+    fun getBubbleLayoutMode(folder: File): BubbleLayoutMode {
+        val key = layoutModeKeyPrefix + settingsFolder(folder).absolutePath
+        return BubbleLayoutMode.fromPreference(context, prefs.getString(key, null))
+    }
 
-    fun setUseHorizontalText(folder: File, enabled: Boolean) {
-        prefs.edit { putBoolean(horizontalTextKeyPrefix + settingsFolder(folder).absolutePath, enabled) }
+    fun setBubbleLayoutMode(folder: File, mode: BubbleLayoutMode) {
+        if (!BubbleLayoutMode.allowsDirectionPreference(context)) return
+        prefs.edit { putString(layoutModeKeyPrefix + settingsFolder(folder).absolutePath, mode.name) }
     }
 
     fun getReadingMode(folder: File): FolderReadingMode {
@@ -229,6 +236,13 @@ internal class LibraryPreferencesGateway(
                     remove(oldKey)
                 }
             }
+            if (from != to) {
+                prefs.all.keys.filter { isKeyInFolderTree(it, typesetPrefix, from.absolutePath) }.forEach { key ->
+                    putBoolean(typesetPrefix + to.absolutePath + key.removePrefix(typesetPrefix + from.absolutePath),
+                        prefs.getBoolean(key, false))
+                    remove(key)
+                }
+            }
             migrateFolderTags(from, to)
             migrateFolderStatuses(from, to)
             migrateFolderStats(from, to)
@@ -246,7 +260,8 @@ internal class LibraryPreferencesGateway(
             }
             prefs.all.keys
                 .filter { key ->
-                    isFolderTagKeyInTree(key, folderPath) ||
+                    isKeyInFolderTree(key, typesetPrefix, folderPath) ||
+                        isFolderTagKeyInTree(key, folderPath) ||
                         isFolderStatusKeyInTree(key, folderPath) ||
                         isFolderStatsKeyInTree(key, folderPath)
                 }
@@ -431,6 +446,7 @@ internal class LibraryPreferencesGateway(
         private const val exportTreeKey = "export_tree_uri"
         private const val librarySortFieldKey = "library_sort_field"
         private const val librarySortAscendingKey = "library_sort_ascending"
+        private const val typesetPrefix = "folder_typeset_"
         private const val fullTranslateKeyPrefix = "full_translate_enabled_"
         private const val glossaryProcessingKeyPrefix = "glossary_processing_enabled_"
         private const val translationStyleKeyPrefix = "translation_style_"
@@ -438,6 +454,7 @@ internal class LibraryPreferencesGateway(
         private const val vlDirectTranslateKeyPrefix = "vl_direct_translate_enabled_"
         private const val vlFullVisualKeyPrefix = "vl_full_visual_enabled_"
         private const val onlyTranslateBubblesKeyPrefix = "only_translate_bubbles_enabled_"
+        private const val layoutModeKeyPrefix = "reading_layout_preference_"
         private const val horizontalTextKeyPrefix = "reading_horizontal_text_"
         private const val readingModeKeyPrefix = "reading_mode_"
         private const val folderTagsKeyPrefix = "folder_tags_"
@@ -454,6 +471,7 @@ internal class LibraryPreferencesGateway(
             onlyTranslateBubblesKeyPrefix,
             readingModeKeyPrefix,
             horizontalTextKeyPrefix,
+            layoutModeKeyPrefix,
             folderStatusKeyPrefix,
             folderImageCountKeyPrefix,
             folderChapterCountKeyPrefix

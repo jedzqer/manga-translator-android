@@ -49,7 +49,7 @@ internal class RequestProtocolCapabilities private constructor(
             val secure = endpoint != null && endpoint.scheme.equals("https", true) &&
                 endpoint.userInfo == null && endpoint.port in setOf(-1, 443) && endpoint.fragment == null
             val path = endpoint?.rawPath
-            val openAi = secure && endpoint?.host.equals("api.openai.com", true) && endpoint?.query == null
+            val openAi = secure && endpoint.host.equals("api.openai.com", true) && endpoint.query == null
             return when (settings.apiFormat) {
                 ApiFormat.OPENAI_COMPATIBLE -> {
                     val official = openAi && path == "/v1/chat/completions"
@@ -69,7 +69,7 @@ internal class RequestProtocolCapabilities private constructor(
                     val endpointModel = path?.let { Regex("^/(v1|v1beta)/models/([^/]+):generateContent$")
                         .matchEntire(it)?.groupValues?.get(2) }
                     val selected = model.removePrefix("/").removePrefix("models/")
-                    val official = secure && endpoint?.host.equals("generativelanguage.googleapis.com", true) &&
+                    val official = secure && endpoint.host.equals("generativelanguage.googleapis.com", true) &&
                         endpointModel == selected
                     val thinking = if (official) when (selected) {
                         "gemini-2.5-pro" -> GeminiThinking.BUDGET_PRO
@@ -81,7 +81,7 @@ internal class RequestProtocolCapabilities private constructor(
                     val known = thinking != GeminiThinking.LEGACY
                     RequestProtocolCapabilities(settings.apiFormat, "maxOutputTokens", known,
                         geminiThinking = thinking, trustedUsage = known,
-                        trustedTextInputUsage = official && endpoint?.rawQuery == null)
+                        trustedTextInputUsage = official && endpoint.rawQuery == null)
                 }
             }
         }

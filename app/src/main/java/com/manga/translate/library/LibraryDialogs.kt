@@ -1,5 +1,6 @@
 package com.manga.translate.library
 
+import com.manga.translate.model.BubbleLayoutMode
 import com.manga.translate.platform.setScrollableMessage
 import android.content.Context
 import android.content.res.ColorStateList
@@ -424,20 +425,25 @@ internal class LibraryDialogs {
         context: Context,
         languages: List<TranslationLanguage>,
         currentLanguage: TranslationLanguage,
-        useHorizontalText: Boolean,
-        onSelected: (TranslationLanguage, Boolean) -> Unit
+        layoutMode: BubbleLayoutMode,
+        onSelected: (TranslationLanguage, BubbleLayoutMode) -> Unit
     ) {
         val languageNames = languages.map { it.displayName(context) }.toTypedArray()
         var selectedIndex = languages.indexOf(currentLanguage).coerceAtLeast(0)
-        val verticalSwitch = androidx.appcompat.widget.SwitchCompat(context).apply {
-            setText(R.string.bubble_vertical_text)
-            isChecked = !useHorizontalText
-            minHeight = dp(context, 48f)
-        }
+        val modes = BubbleLayoutMode.entries
+        val picker = if (BubbleLayoutMode.allowsDirectionPreference(context)) {
+            android.widget.Spinner(context).apply {
+                adapter = android.widget.ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
+                    modes.map { context.getString(it.labelRes) })
+                setSelection(modes.indexOf(layoutMode))
+                contentDescription = context.getString(R.string.folder_bubble_layout_setting)
+                minimumHeight = dp(context, 48f)
+            }
+        } else null
         val container = LinearLayout(context).apply {
             val padding = dp(context, 24f)
             setPadding(padding, 0, padding, 0)
-            addView(verticalSwitch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(picker ?: TextView(context).apply { setText(BubbleLayoutMode.AUTO.labelRes) })
         }
         AlertDialog.Builder(context)
             .setTitle(R.string.folder_language_setting_title)
@@ -445,7 +451,7 @@ internal class LibraryDialogs {
             .setView(container)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(android.R.string.ok) { _, _ ->
-                languages.getOrNull(selectedIndex)?.let { onSelected(it, !verticalSwitch.isChecked) }
+                languages.getOrNull(selectedIndex)?.let { onSelected(it, picker?.let { modes[it.selectedItemPosition] } ?: BubbleLayoutMode.AUTO) }
             }
             .show()
     }
@@ -479,20 +485,14 @@ internal class LibraryDialogs {
 
     fun showFolderBubbleLayoutDialog(
         context: Context,
-        useHorizontalText: Boolean,
-        onSelected: (Boolean) -> Unit
+        mode: BubbleLayoutMode,
+        onSelected: (BubbleLayoutMode) -> Unit
     ) {
-        val options = arrayOf(
-            context.getString(R.string.folder_bubble_layout_vertical),
-            context.getString(R.string.folder_bubble_layout_horizontal)
-        )
-        showSingleChoiceDialog(
-            context,
-            R.string.folder_bubble_layout_title,
-            options,
-            if (useHorizontalText) 1 else 0
-        ) { selectedIndex ->
-            onSelected(selectedIndex == 1)
+        if (!BubbleLayoutMode.allowsDirectionPreference(context)) return
+        val modes = BubbleLayoutMode.entries
+        showSingleChoiceDialog(context, R.string.folder_bubble_layout_title,
+            modes.map { context.getString(it.labelRes) }.toTypedArray(), modes.indexOf(mode)) {
+            onSelected(modes[it])
         }
     }
 

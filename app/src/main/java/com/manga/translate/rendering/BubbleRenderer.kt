@@ -1,11 +1,13 @@
 package com.manga.translate.rendering
 
+import com.manga.translate.model.BubbleLayoutMode
+import java.io.File
+import com.manga.translate.di.appContainer
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.Layout
@@ -37,14 +39,13 @@ class BubbleRenderer(context: Context) {
         color = Color.WHITE
         style = Paint.Style.FILL
     }
-    private val bubblePath = Path()
     private val bubbleBounds = RectF()
-    private val textRect = RectF()
 
     suspend fun render(
         source: Bitmap,
         translation: TranslationResult,
-        verticalLayoutEnabled: Boolean
+        layoutMode: BubbleLayoutMode,
+        imageFile: File? = null
     ): Bitmap {
         ensureTypefaceAsync()
         return ImageProcessingGuards.withRenderPermit(
@@ -53,7 +54,9 @@ class BubbleRenderer(context: Context) {
             tag = "BubbleRenderer"
         ) {
             try {
-                renderInternal(source, translation, verticalLayoutEnabled)
+                renderInternal(source, translation, layoutMode, imageFile?.takeIf {
+                    it.parentFile?.let(appContext.appContainer.libraryPreferencesGateway::isTypesettingEnabled) == true
+                })
             } catch (e: OutOfMemoryError) {
                 AppLogger.log(
                     "BubbleRenderer",
@@ -91,15 +94,16 @@ class BubbleRenderer(context: Context) {
         textPaint.typeface = Typeface.create(typeface, style)
     }
 
-    private fun renderInternal(
+    private suspend fun renderInternal(
         source: Bitmap,
         translation: TranslationResult,
-        verticalLayoutEnabled: Boolean
+        layoutMode: BubbleLayoutMode,
+        typesetFile: File?
     ): Bitmap {
         val output = ensureMutableArgbBitmap(source)
         // When render mutates the caller's bitmap, preserve an untouched image for
         // background sampling so overlapping free bubbles do not sample prior fills.
-        val samplingBitmap = if (output === source) {
+        val samplingBitmap = if (output === source && translation.bubbles.any { typesetFile == null || !it.source.supportsTypesetting }) {
             source.copy(Bitmap.Config.ARGB_8888, false)
                 ?: throw OutOfMemoryError("Failed to allocate bitmap sampling snapshot")
         } else {
@@ -117,11 +121,42 @@ class BubbleRenderer(context: Context) {
             1f
         }
         try {
-            for (bubble in translation.bubbles) {
+            val inkColors = mutableMapOf<BubbleTranslation, TypesetInk>()
+            if (typesetFile != null) {
+                val page = RectF(0f, 0f, output.width.toFloat(), output.height.toFloat())
+                for (bubble in translation.bubbles) {
+                    if (!bubble.source.supportsTypesetting || !bubble.hasDisplayText()) continue
+                    val region = TypesetOverlays.region(bubble.rect, translation.width, translation.height)
+                    val patch = appContext.appContainer.typesetOverlays.patch(typesetFile, region) ?: continue
+                    inkColors[bubble] = patch.ink
+                    try {
+                        if (bubble.maskContour == null) patch.draw(canvas, page) else {
+                            val geometry = PageBubbleGeometry(bubble, translation.width, translation.height, page, 0)
+                            canvas.withClip(geometry.displayPath) { patch.draw(this, page) }
+                        }
+                    } finally {
+                        patch.bitmap.recycle()
+                    }
+                }
+            }
+            val page = RectF(0f, 0f, output.width.toFloat(), output.height.toFloat())
+            val layouts = BubbleTextLayoutCache()
+            val avoidance = BubbleTextAvoidance(layouts, layoutMode, textPaint, Layout.Alignment.ALIGN_CENTER)
+            val geometries = translation.bubbles.mapIndexed { index, bubble ->
+                val typeset = typesetFile != null && bubble.source.supportsTypesetting
+                PageBubbleGeometry(bubble, translation.width, translation.height, page,
+                    if (typeset) 0 else resolveBubbleShrinkPercent(bubble)).also {
+                    avoidance.add(index, it.textRect, bubble.text.trim(), textFill(bubble),
+                        BubbleTextPlacement.spillsAcrossPage(bubble.rect, translation.height))
+                }
+            }
+            avoidance.resolve()
+            for ((index, bubble) in translation.bubbles.withIndex()) {
                 val text = bubble.text.trim()
                 if (text.isBlank()) continue
                 val opacityAlpha = resolveBubbleOpacityAlpha(bubble)
-                val useAutoAdaptColor = if (bubble.source.isFreeBubble) {
+                val typeset = typesetFile != null && bubble.source.supportsTypesetting
+                val useAutoAdaptColor = !typeset && if (bubble.source.isFreeBubble) {
                     bubbleRenderSettings.autoAdaptFreeBubbleColor
                 } else {
                     bubbleRenderSettings.autoAdaptBubbleColor
@@ -142,7 +177,7 @@ class BubbleRenderer(context: Context) {
                     Color.WHITE
                 }
                 fillPaint.color = bubbleFillColor
-                textPaint.color = if (useAutoAdaptColor) {
+                textPaint.color = inkColors[bubble]?.fill ?: if (useAutoAdaptColor) {
                     BubbleTextColorResolver.resolveContrastingTextColor(
                         backgroundColor = bubbleFillColor,
                         darkTextColor = DEFAULT_TEXT_COLOR
@@ -151,18 +186,9 @@ class BubbleRenderer(context: Context) {
                     DEFAULT_TEXT_COLOR
                 }
                 fillPaint.alpha = opacityAlpha
-                BubbleShapePaths.buildPath(
-                    outPath = bubblePath,
-                    bubble = bubble,
-                    sourceWidth = translation.width,
-                    sourceHeight = translation.height,
-                    originX = 0f,
-                    originY = 0f,
-                    scaleX = scaleX,
-                    scaleY = scaleY,
-                    shrinkPercent = resolveBubbleShrinkPercent(bubble)
-                )
-                val patch = if (bubble.source.isFreeBubble && useAutoAdaptColor && opacityAlpha > 0) {
+                val geometry = geometries[index]
+                val bubblePath = geometry.displayPath
+                val patch = if (!typeset && bubble.source.isFreeBubble && useAutoAdaptColor && opacityAlpha > 0) {
                     val region = RectF(
                         bubble.rect.left * scaleX / output.width, bubble.rect.top * scaleY / output.height,
                         bubble.rect.right * scaleX / output.width, bubble.rect.bottom * scaleY / output.height
@@ -179,14 +205,17 @@ class BubbleRenderer(context: Context) {
                     drawBubble(
                         canvas = canvas,
                         text = text,
-                        path = bubblePath,
-                        textFillPercent = if (bubble.source == BubbleSource.TEXT_DETECTOR)
-                            bubbleRenderSettings.freeBubbleTextFillPercent else bubbleRenderSettings.textFillPercent,
-                        verticalLayoutEnabled = verticalLayoutEnabled,
-                        fillBackground = !(bubble.source.isFreeBubble && useAutoAdaptColor),
+                        geometry = geometry,
+                        textFillPercent = textFill(bubble),
+                        textRect = avoidance.rect(index, geometry.textRect),
+                        layouts = layouts,
+                        layoutMode = layoutMode,
+                        clipTextToPath = typeset,
+                        outline = inkColors[bubble]?.outline ?: Color.TRANSPARENT,
+                        fillBackground = !typeset && !(bubble.source.isFreeBubble && useAutoAdaptColor),
                         startFromTop = BubbleTextPlacement.spillsAcrossPage(bubble.rect, translation.height),
                         freeTextPatch = patch,
-                        pageBounds = RectF(0f, 0f, output.width.toFloat(), output.height.toFloat())
+                        backingAlpha = if (!typeset && bubble.source.isFreeBubble && useAutoAdaptColor) opacityAlpha else 0
                     )
                 } finally {
                     patch?.bitmap?.recycle()
@@ -229,65 +258,73 @@ class BubbleRenderer(context: Context) {
         return ((opacityPercent.coerceIn(0, 100) / 100f) * 255f).toInt()
     }
 
+    private fun textFill(bubble: BubbleTranslation) = if (bubble.source == BubbleSource.TEXT_DETECTOR)
+        bubbleRenderSettings.freeBubbleTextFillPercent else bubbleRenderSettings.textFillPercent
+
     private fun drawBubble(
         canvas: Canvas,
         text: String,
-        path: Path,
+        geometry: PageBubbleGeometry,
+        textRect: RectF,
+        layouts: BubbleTextLayoutCache,
         textFillPercent: Int,
-        verticalLayoutEnabled: Boolean,
+        layoutMode: BubbleLayoutMode,
+        clipTextToPath: Boolean,
+        outline: Int,
         fillBackground: Boolean,
         startFromTop: Boolean,
         freeTextPatch: FreeTextInpaint.Patch?,
-        pageBounds: RectF
+        backingAlpha: Int
     ) {
+        val path = geometry.displayPath
         path.computeBounds(bubbleBounds, true)
         if (bubbleBounds.width() <= 0f || bubbleBounds.height() <= 0f) return
-        val textRect = BubbleTextScaling.resolveTextRect(path)
         if (textRect.width() <= 0f || textRect.height() <= 0f) return
         if (fillBackground) canvas.drawPath(path, fillPaint)
-        drawTextInRect(
-            canvas,
-            text,
-            textRect,
-            textFillPercent,
-            verticalLayoutEnabled,
-            startFromTop,
-            freeTextPatch,
-            if (fillBackground) 0 else fillPaint.alpha,
-            pageBounds
-        )
+        val checkpoint = canvas.save()
+        try {
+            if (clipTextToPath) canvas.clipPath(path)
+            geometry.drawInLayoutCoordinates(canvas) {
+                drawTextInRect(this, layouts, text, textRect, textFillPercent, layoutMode, startFromTop,
+                    freeTextPatch, backingAlpha, geometry.layoutPage, outline)
+            }
+        } finally {
+            canvas.restoreToCount(checkpoint)
+        }
     }
 
     private fun drawTextInRect(
         canvas: Canvas,
+        layouts: BubbleTextLayoutCache,
         rawText: String,
         rect: RectF,
         textFillPercent: Int,
-        verticalLayoutEnabled: Boolean,
+        layoutMode: BubbleLayoutMode,
         startFromTop: Boolean,
         freeTextPatch: FreeTextInpaint.Patch?,
         backingAlpha: Int,
-        pageBounds: RectF
+        pageBounds: RectF,
+        outline: Int
     ) {
-        val width = rect.width().toInt().coerceAtLeast(1)
-        val height = rect.height().toInt().coerceAtLeast(1)
-        if (verticalLayoutEnabled) {
-            val prepared = BubbleTextLayoutPreparer.vertical(rawText, width, height, textFillPercent, textPaint)
+        val prepared = layouts.prepare(layoutMode, rawText, rect.width().toInt().coerceAtLeast(1),
+            rect.height().toInt().coerceAtLeast(1), textFillPercent, textPaint, Layout.Alignment.ALIGN_CENTER)
+        if (prepared is BubbleTextLayoutPreparer.Vertical) {
             canvas.withClip(rect) {
                 val draw = { VerticalTextRenderer.draw(this, rect, prepared.paint, prepared.layout, startFromTop) }
-                FreeTextBackground.draw(freeTextPatch, pageBounds, 0f, 0f, prepared.paint, backingAlpha, draw)
+                FreeTextBackground.draw(freeTextPatch, pageBounds, 0f, 0f, prepared.paint, backingAlpha) {
+                    drawTypesetOutline(prepared.paint, outline, draw)
+                }
             }
-        } else {
-            val prepared = BubbleTextLayoutPreparer.horizontal(
-                rawText, width, height, textFillPercent, textPaint, Layout.Alignment.ALIGN_CENTER
-            )
+        } else if (prepared is BubbleTextLayoutPreparer.Horizontal) {
             val layout = prepared.layout
             val left = BubbleTextPlacement.horizontalTextLeft(rect, layout.width)
             val top = BubbleTextPlacement.horizontalTextTop(rect, layout.height, startFromTop)
             canvas.withClip(rect) {
                 withTranslation(left, top) {
                     val draw = { layout.draw(this) }
-                    FreeTextBackground.draw(freeTextPatch, pageBounds, left, top, prepared.paint, backingAlpha, draw)
+                    FreeTextBackground.draw(freeTextPatch, pageBounds, left, top, prepared.paint, backingAlpha) {
+                        drawTypesetOutline(prepared.paint, outline, draw)
+                    }
                 }
             }
         }

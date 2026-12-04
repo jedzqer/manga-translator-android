@@ -47,8 +47,8 @@
     <string name="api_url_required">Preencha primeiro o endereço da API</string>
     <string name="missing_api_settings">Preencha primeiro o endereço da API e a chave nas configurações</string>
     <string name="missing_translate_api_settings">Preencha primeiro o endereço da API, a chave e o nome do modelo nas configurações</string>
-    <string name="text_layout_horizontal">Usar layout horizontal para os quadrinhos</string>
-    <string name="bubble_vertical_text">Usar layout vertical para balões</string>
+    <string name="text_layout_horizontal">Preferir texto horizontal no mangá</string>
+    <string name="bubble_vertical_text">Preferir texto vertical nos balões</string>
     <string name="model_io_logging">Registrar entrada e saída do modelo de IA</string>
     <string name="theme_setting_button">Configurações de tema</string>
     <string name="theme_setting_title">Configurações de tema</string>
@@ -197,7 +197,7 @@
     <string name="floating_bubble_shape_hint">Formato da caixa do balão</string>
     <string name="floating_bubble_shape_rectangle">Retângulo</string>
     <string name="floating_bubble_shape_inscribed_ellipse">Elipse inscrita</string>
-    <string name="floating_bubble_horizontal_text">Usar layout horizontal na janela flutuante</string>
+    <string name="floating_bubble_horizontal_text">Preferir texto horizontal na janela flutuante</string>
     <string name="floating_api_url_hint">Endereço da API de tradução da janela flutuante</string>
     <string name="floating_api_key_hint">Chave de API da tradução da janela flutuante</string>
     <string name="floating_model_name_hint">Nome do modelo de tradução da janela flutuante</string>
@@ -356,6 +356,12 @@
     <string name="folder_import_chapters">Importar subcapítulos</string>
     <string name="folder_export_collection">Exportar coleção</string>
     <string name="folder_export">Exportar quadrinhos</string>
+    <string name="folder_typeset">Aplicar letreiramento</string>
+    <string name="folder_typeset_disable">Desativar letreiramento</string>
+    <string name="typeset_rebuilding">Recriando a camada de letreiramento…</string>
+    <string name="typeset_progress">Aplicando letreiramento à página %1$d de %2$d…</string>
+    <string name="typeset_empty">Esta pasta não tem texto para letreiramento.</string>
+    <string name="typeset_failed">Falha no letreiramento. Tente novamente.</string>
     <string name="folder_translate">Traduzir</string>
     <string name="folder_read">Começar a ler</string>
     <string name="folder_back">Voltar</string>
@@ -392,8 +398,9 @@
     <string name="folder_bubble_layout_setting">Layout dos balões</string>
     <string name="folder_bubble_layout_title">Escolher layout dos balões</string>
     <string name="folder_bubble_layout_format">Layout dos balões: %1$s</string>
-    <string name="folder_bubble_layout_vertical">Layout vertical</string>
-    <string name="folder_bubble_layout_horizontal">Layout horizontal</string>
+    <string name="folder_bubble_layout_vertical">Preferir texto vertical</string>
+    <string name="folder_bubble_layout_auto">Layout automático</string>
+    <string name="folder_bubble_layout_horizontal">Preferir texto horizontal</string>
     <string name="folder_language_setting">Idioma de tradução: %1$s</string>
     <string name="folder_language_setting_title">Escolha o idioma de tradução</string>
     <string name="folder_language_to_target">Traduzir para %1$s</string>

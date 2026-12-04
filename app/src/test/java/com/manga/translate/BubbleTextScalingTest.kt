@@ -47,6 +47,10 @@ class BubbleTextScalingTest {
     @Test
     fun sourceLineWrappingReflowsButParagraphsRemain() {
         assertEquals("你好世界\n\n第二段", BubbleTextScaling.prepareTextForLayout("你好\n世界\n\n第二段"))
+        assertEquals("等等……你听见了吗", BubbleTextScaling.prepareTextForLayout("等等……\n你听见了吗"))
+        assertEquals("等一下——别走", BubbleTextScaling.prepareTextForLayout("等一下\n——别走"))
+        assertEquals("スーパー", BubbleTextScaling.prepareTextForLayout("スー\nパー"))
+        assertEquals("Wait… please", BubbleTextScaling.prepareTextForLayout("Wait…\nplease"))
         assertEquals("Hello world", BubbleTextScaling.prepareTextForLayout("Hello\r\nworld"))
     }
 
@@ -185,9 +189,11 @@ class BubbleTextScalingTest {
             buildLayout = { _, _, size -> buildLayout(size) },
             layoutFits = BubbleTextScaling::layoutFits
         )
-        val layout = buildLayout(textSize)
-
+        val largest = BubbleTextScaling.findLargestFittingTextSize(width, height) {
+            BubbleTextScaling.layoutFits(buildLayout(it), width, height)
+        }
+        assertEquals(largest, textSize, 0f)
         assertTrue(textSize < 8f)
-        assertTrue(BubbleTextScaling.layoutFits(layout, width, height))
+        assertTrue(BubbleTextScaling.layoutFits(buildLayout(textSize), width, height))
     }
 }

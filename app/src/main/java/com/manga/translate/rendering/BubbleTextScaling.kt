@@ -5,27 +5,25 @@ import android.graphics.RectF
 import android.text.StaticLayout
 
 internal object BubbleTextScaling {
+    // Below this fitted size in output pixels, every available pixel goes to legibility.
+    const val READABLE_TEXT_SIZE_PX = 16f
     private const val MIN_TEXT_SIZE_PX = 0.5f
     private const val TEXT_SIZE_PRECISION_PX = 0.25f
     private const val PREFERRED_TEXT_SIZE_RATIO = 0.8f
 
     // Translation/OCR line wrapping describes the source, not the resized bubble.
     // Reflow single line breaks while retaining explicit paragraph boundaries.
-    fun prepareTextForLayout(text: String): String {
+    fun prepareTextForLayout(text: String, typography: BubbleTypography = BubbleTypography.forText(text)): String {
         return text.replace("\r\n", "\n").replace('\r', '\n').trim()
             .split(Regex("\\n[ \t]*\\n+"))
             .joinToString("\n\n") { paragraph ->
                 paragraph.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
                     .reduceOrNull { left, right ->
-                        val separator = if (isCjk(left.last()) && isCjk(right.first())) "" else " "
+                        val separator = typography.joinSoftBreak(left.codePointBefore(left.length), right.codePointAt(0))
                         left + separator + right
                     }.orEmpty()
             }
     }
-
-    private fun isCjk(char: Char): Boolean =
-        char in '\u2E80'..'\u9FFF' || char in '\uAC00'..'\uD7AF' ||
-            char in '\uF900'..'\uFAFF' || char in '\uFF00'..'\uFFEF'
 
     fun layoutFits(layout: StaticLayout, maxWidth: Int, maxHeight: Int): Boolean {
         if (layout.height > maxHeight) return false
@@ -73,6 +71,7 @@ internal object BubbleTextScaling {
             maxHeight = maxHeight,
             buildLayout = buildLayout,
             layoutFits = { layout -> layout.fits },
+            preferSingleColumn = BubbleTypography.isTall(maxWidth, maxHeight),
             unitCount = { layout -> layout.columns }
         ).let { scaleTextSize(it, textFillPercent) }
     }
@@ -86,6 +85,7 @@ internal object BubbleTextScaling {
         maxHeight: Int,
         buildLayout: (Float) -> T,
         layoutFits: (T) -> Boolean,
+        preferSingleColumn: Boolean = false,
         unitCount: (T) -> Int
     ): Float {
         val largest = findLargestFittingTextSize(maxWidth, maxHeight) { size ->
@@ -93,9 +93,14 @@ internal object BubbleTextScaling {
         }
         val largestLayout = buildLayout(largest)
         val largestUnitCount = unitCount(largestLayout)
-        if (!layoutFits(largestLayout) || largestUnitCount <= 1) return largest
+        if (largest <= READABLE_TEXT_SIZE_PX || !layoutFits(largestLayout) || largestUnitCount <= 1) return largest
 
-        val minimumSize = (largest * PREFERRED_TEXT_SIZE_RATIO).coerceAtLeast(MIN_TEXT_SIZE_PX)
+        var minimumSize = (largest * PREFERRED_TEXT_SIZE_RATIO).coerceAtLeast(READABLE_TEXT_SIZE_PX)
+        if (preferSingleColumn) {
+            val singleColumnSize = (largest * BubbleTypography.SINGLE_COLUMN_SIZE_RATIO).coerceAtLeast(READABLE_TEXT_SIZE_PX)
+            val candidate = buildLayout(singleColumnSize)
+            if (layoutFits(candidate) && unitCount(candidate) == 1) minimumSize = singleColumnSize
+        }
         val preferredLayout = buildLayout(minimumSize)
         val preferredUnitCount = unitCount(preferredLayout)
         if (!layoutFits(preferredLayout) || preferredUnitCount >= largestUnitCount) return largest

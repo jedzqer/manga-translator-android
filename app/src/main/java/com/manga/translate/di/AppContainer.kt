@@ -43,7 +43,9 @@ internal class AppContainer(private val appContext: Context) {
     val exportTaskHost = ExportTaskHost()
     val llmClient = LlmClient(appContext, settingsStore)
     val ocrEngineRegistry = com.manga.translate.ocr.OcrEngineRegistry(appContext, settingsStore)
+    val typesetOverlays = com.manga.translate.rendering.TypesetOverlays(appContext)
     val localModelMemoryManager = LocalModelMemoryManager {
+        typesetOverlays.releaseModel()
         releasePipelineModels()
         ocrEngineRegistry.releaseLoadedEngines()
         OnnxRuntimeSupport.closeCachedSessions()
@@ -51,6 +53,7 @@ internal class AppContainer(private val appContext: Context) {
     val bubbleTextRecognizer =
         com.manga.translate.ocr.BubbleTextRecognizer(llmClient, ocrEngineRegistry)
     val translationStore = TranslationStore(java.io.File(appContext.cacheDir, "library_status"))
+    val folderTypesetter = com.manga.translate.library.FolderTypesetter(libraryRepository, translationStore, typesetOverlays)
     val ocrStore = OcrStore()
     val glossaryStore = GlossaryStore()
     val extractStateStore = ExtractStateStore()

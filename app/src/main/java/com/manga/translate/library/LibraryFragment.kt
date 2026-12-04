@@ -1,5 +1,6 @@
 package com.manga.translate.library
 
+import com.manga.translate.model.BubbleLayoutMode
 import com.manga.translate.platform.setScrollableMessage
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
@@ -544,6 +545,7 @@ class LibraryFragment : Fragment() {
         binding.folderExportCollection.setOnClickListener { exportCollection() }
         binding.folderTranslateCollection.setOnClickListener { translateFolder() }
         binding.folderExport.setOnClickListener { exportFolder() }
+        binding.folderTypeset.setOnClickListener { toggleFolderTypesetting() }
         binding.folderTranslate.setOnClickListener { translateFolder() }
         binding.folderRead.setOnClickListener { startReading() }
         binding.folderCollectionRead.setOnClickListener { startReading() }
@@ -798,10 +800,10 @@ class LibraryFragment : Fragment() {
             context = requireContext(),
             languages = supportedLanguages,
             currentLanguage = currentLanguage,
-            useHorizontalText = settingsStore.loadFloatingBubbleRenderSettings().useHorizontalText
-        ) { selectedLanguage, useHorizontalText ->
+            layoutMode = settingsStore.loadFloatingBubbleRenderSettings().layoutMode
+        ) { selectedLanguage, layoutMode ->
             settingsStore.saveFloatingBubbleRenderSettings(
-                settingsStore.loadFloatingBubbleRenderSettings().copy(useHorizontalText = useHorizontalText)
+                settingsStore.loadFloatingBubbleRenderSettings().copy(layoutMode = layoutMode)
             )
             launchScreenCapturePermissionRequest(selectedLanguage)
         }
@@ -1607,6 +1609,42 @@ class LibraryFragment : Fragment() {
         }
     }
 
+    private fun toggleFolderTypesetting() {
+        val folder = currentFolder ?: return
+        if (preferencesGateway.isTypesettingEnabled(folder)) {
+            preferencesGateway.setTypesettingEnabled(folder, false)
+            updateFolderContentMode(folder)
+            return
+        }
+        val dialog = AlertDialog.Builder(requireContext())
+            .setMessage(R.string.typeset_rebuilding)
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        val job = viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val prepared = appContainer.folderTypesetter.prepare(folder) { page, total ->
+                    withContext(Dispatchers.Main) { dialog.setMessage(getString(R.string.typeset_progress, page, total)) }
+                }
+                if (prepared) preferencesGateway.setTypesettingEnabled(folder, true)
+                else Toast.makeText(requireContext(), R.string.typeset_empty, Toast.LENGTH_LONG).show()
+                if (currentFolder == folder) updateFolderContentMode(folder)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.log("Typesetting", "Folder preparation failed", e)
+                Toast.makeText(requireContext(), R.string.typeset_failed, Toast.LENGTH_LONG).show()
+            } catch (e: LinkageError) {
+                AppLogger.log("Typesetting", "Native runtime unavailable", e)
+                Toast.makeText(requireContext(), R.string.typeset_failed, Toast.LENGTH_LONG).show()
+            } finally {
+                dialog.dismiss()
+            }
+        }
+        dialog.setOnCancelListener { job.cancel() }
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener { dialog.cancel() }
+    }
+
     private fun translateFolder() {
         val folder = currentFolder ?: return
         selectionController.exitSelectionMode()
@@ -1888,11 +1926,8 @@ class LibraryFragment : Fragment() {
             R.string.folder_reading_mode_format,
             getString(mode.labelRes)
         )
-        val bubbleLayout = if (preferencesGateway.getUseHorizontalText(folder)) {
-            R.string.folder_bubble_layout_horizontal
-        } else {
-            R.string.folder_bubble_layout_vertical
-        }
+        binding.folderBubbleLayoutButton.isEnabled = BubbleLayoutMode.allowsDirectionPreference(requireContext())
+        val bubbleLayout = preferencesGateway.getBubbleLayoutMode(folder).labelRes
         binding.folderBubbleLayoutButton.text = getString(
             R.string.folder_bubble_layout_format,
             getString(bubbleLayout)
@@ -1927,9 +1962,9 @@ class LibraryFragment : Fragment() {
 
     private fun showFolderBubbleLayoutDialog() {
         val folder = currentFolder ?: return
-        val useHorizontalText = preferencesGateway.getUseHorizontalText(folder)
-        dialogs.showFolderBubbleLayoutDialog(requireContext(), useHorizontalText) { selectedUseHorizontalText ->
-            preferencesGateway.setUseHorizontalText(folder, selectedUseHorizontalText)
+        val mode = preferencesGateway.getBubbleLayoutMode(folder)
+        dialogs.showFolderBubbleLayoutDialog(requireContext(), mode) { selectedMode ->
+            preferencesGateway.setBubbleLayoutMode(folder, selectedMode)
             updateReadingModeButton(folder)
         }
     }
@@ -1949,6 +1984,9 @@ class LibraryFragment : Fragment() {
         binding.folderAddImages.visibility = if (isCollection) View.GONE else View.VISIBLE
         binding.folderRead.visibility = if (isCollection) View.GONE else View.VISIBLE
         binding.folderCollectionActions.visibility = if (isCollection) View.VISIBLE else View.GONE
+        binding.folderTypesetRow.isVisible = !isCollection
+        binding.folderTypeset.setText(if (preferencesGateway.isTypesettingEnabled(folder))
+            R.string.folder_typeset_disable else R.string.folder_typeset)
         binding.folderExport.visibility = if (isCollection) View.GONE else View.VISIBLE
         binding.folderTranslate.visibility = if (isCollection) View.GONE else View.VISIBLE
         binding.folderTranslationSettings.visibility =
@@ -1985,6 +2023,7 @@ class LibraryFragment : Fragment() {
 
     private fun applyTranslationActionsEnabled(enabled: Boolean) {
         val binding = _binding ?: return
+        binding.folderTypeset.isEnabled = enabled
         binding.folderTranslate.isEnabled = enabled
         binding.folderImportChapters.isEnabled = enabled
         binding.folderExportCollection.isEnabled = enabled

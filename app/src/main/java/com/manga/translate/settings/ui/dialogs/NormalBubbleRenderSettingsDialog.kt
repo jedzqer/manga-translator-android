@@ -56,7 +56,6 @@ internal class NormalBubbleRenderSettingsDialog(
                     freeBubbleOpacityPercent = fragment.parseIntInput(
                         dialogBinding.normalBubbleFreeOpacityPercentInput.text?.toString()
                     ) ?: currentSettings.freeBubbleOpacityPercent,
-                    useHorizontalText = currentSettings.useHorizontalText,
                     autoAdaptBubbleColor = dialogBinding.normalBubbleAutoAdaptColorSwitch.isChecked,
                     autoAdaptFreeBubbleColor = dialogBinding.normalBubbleFreeAutoAdaptColorSwitch.isChecked
                 )

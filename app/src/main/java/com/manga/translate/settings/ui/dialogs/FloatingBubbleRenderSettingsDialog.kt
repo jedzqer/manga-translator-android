@@ -53,7 +53,7 @@ internal class FloatingBubbleRenderSettingsDialog(
                         dialogBinding.floatingBubbleShapeInput,
                         currentSettings.shape
                     ),
-                    useHorizontalText = currentSettings.useHorizontalText,
+                    layoutMode = currentSettings.layoutMode,
                     autoAdaptBubbleColor = dialogBinding.floatingBubbleAutoAdaptColorSwitch.isChecked
                 )
                 settingsStore.saveFloatingBubbleRenderSettings(updated)

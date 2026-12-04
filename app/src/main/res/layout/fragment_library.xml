@@ -325,6 +325,16 @@
                         android:layout_marginTop="12dp"
                         android:orientation="vertical">
 
+                        <Button
+                            android:id="@+id/folder_translate"
+                            style="@style/Widget.MangaTranslator.Button"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="2dp"
+                            android:layout_marginEnd="2dp"
+                            android:layout_marginBottom="8dp"
+                            android:text="@string/folder_translate" />
+
                         <LinearLayout
                             style="?attr/buttonBarStyle"
                             android:layout_width="match_parent"
@@ -365,6 +375,14 @@
                             android:paddingEnd="2dp"
                             android:visibility="gone">
 
+                            <Button
+                                android:id="@+id/folder_translate_collection"
+                                style="@style/Widget.MangaTranslator.Button"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginBottom="8dp"
+                                android:text="@string/folder_translate" />
+
                             <LinearLayout
                                 style="?attr/buttonBarStyle"
                                 android:layout_width="match_parent"
@@ -390,31 +408,13 @@
                                     android:text="@string/folder_import_chapters" />
                             </LinearLayout>
 
-                            <LinearLayout
-                                style="?attr/buttonBarStyle"
+                            <Button
+                                android:id="@+id/folder_export_collection"
+                                style="@style/Widget.MangaTranslator.Button"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="8dp"
-                                android:orientation="horizontal">
-
-                                <Button
-                                    android:id="@+id/folder_export_collection"
-                                    style="@style/Widget.MangaTranslator.Button"
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginEnd="4dp"
-                                    android:layout_weight="1"
-                                    android:text="@string/folder_export_collection" />
-
-                                <Button
-                                    android:id="@+id/folder_translate_collection"
-                                    style="@style/Widget.MangaTranslator.Button"
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginStart="4dp"
-                                    android:layout_weight="1"
-                                    android:text="@string/folder_translate" />
-                            </LinearLayout>
+                                android:text="@string/folder_export_collection" />
 
                             <Button
                                 android:id="@+id/folder_collection_read"
@@ -425,6 +425,7 @@
                         </LinearLayout>
 
                         <LinearLayout
+                            android:id="@+id/folder_typeset_row"
                             style="?attr/buttonBarStyle"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -436,19 +437,19 @@
                             android:orientation="horizontal">
 
                             <Button
-                                android:id="@+id/folder_translate"
+                                android:id="@+id/folder_typeset"
                                 style="@style/Widget.MangaTranslator.Button"
                                 android:layout_width="0dp"
-                                android:layout_height="wrap_content"
+                                android:layout_height="match_parent"
                                 android:layout_marginEnd="6dp"
                                 android:layout_weight="1"
-                                android:text="@string/folder_translate" />
+                                android:text="@string/folder_typeset" />
 
                             <Button
                                 android:id="@+id/folder_export"
                                 style="@style/Widget.MangaTranslator.Button"
                                 android:layout_width="0dp"
-                                android:layout_height="wrap_content"
+                                android:layout_height="match_parent"
                                 android:layout_marginStart="6dp"
                                 android:layout_weight="1"
                                 android:text="@string/folder_export" />

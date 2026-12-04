@@ -55,8 +55,8 @@
     <string name="missing_translate_api_settings">請先在設定中填寫 API 位址、Key 與模型名稱</string>
 
     <!-- Settings / Display -->
-    <string name="text_layout_horizontal">漫畫使用橫向排版</string>
-    <string name="bubble_vertical_text">氣泡使用直向排版</string>
+    <string name="text_layout_horizontal">漫畫優先橫排</string>
+    <string name="bubble_vertical_text">氣泡優先直排</string>
     <string name="model_io_logging">列印 AI 模型輸入輸出</string>
     <string name="theme_setting_button">主題設定</string>
     <string name="theme_setting_title">主題設定</string>
@@ -210,7 +210,7 @@
     <string name="floating_bubble_shape_hint">氣泡框形狀</string>
     <string name="floating_bubble_shape_rectangle">預設矩形</string>
     <string name="floating_bubble_shape_inscribed_ellipse">內接橢圓</string>
-    <string name="floating_bubble_horizontal_text">懸浮窗使用橫向排版</string>
+    <string name="floating_bubble_horizontal_text">懸浮窗優先橫排</string>
     <string name="floating_api_url_hint">懸浮窗翻譯 API 位址</string>
     <string name="floating_api_key_hint">懸浮窗翻譯 API Key</string>
     <string name="floating_model_name_hint">懸浮窗翻譯模型名稱</string>
@@ -375,6 +375,12 @@
     <string name="folder_import_chapters">匯入子章節</string>
     <string name="folder_export_collection">匯出集合</string>
     <string name="folder_export">匯出漫畫</string>
+    <string name="folder_typeset">一鍵嵌字</string>
+    <string name="folder_typeset_disable">關閉嵌字</string>
+    <string name="typeset_rebuilding">正在重建嵌字覆蓋層…</string>
+    <string name="typeset_progress">正在嵌字（第 %1$d / %2$d 頁）</string>
+    <string name="typeset_empty">目前資料夾沒有可嵌字的文字。</string>
+    <string name="typeset_failed">嵌字失敗，請重試。</string>
     <string name="folder_translate">一鍵翻譯</string>
     <string name="folder_read">開始閱讀</string>
     <string name="folder_back">返回</string>
@@ -413,8 +419,9 @@
     <string name="folder_bubble_layout_setting">氣泡排版</string>
     <string name="folder_bubble_layout_title">選擇氣泡排版</string>
     <string name="folder_bubble_layout_format">氣泡排版：%1$s</string>
-    <string name="folder_bubble_layout_vertical">直向排版</string>
-    <string name="folder_bubble_layout_horizontal">橫向排版</string>
+    <string name="folder_bubble_layout_vertical">優先直排</string>
+    <string name="folder_bubble_layout_auto">自動排版</string>
+    <string name="folder_bubble_layout_horizontal">優先橫排</string>
     <string name="folder_language_setting">語言設定：%1$s</string>
     <string name="folder_language_setting_title">選擇翻譯語言</string>
     <string name="folder_language_to_target">翻譯成%1$s</string>

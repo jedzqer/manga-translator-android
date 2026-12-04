@@ -1,5 +1,6 @@
 package com.manga.translate
 
+import com.manga.translate.model.BubbleLayoutMode
 import android.content.Context
 import android.content.res.Configuration
 import android.os.LocaleList
@@ -25,18 +26,21 @@ class FolderTranslationStyleTest {
     private val gateway = LibraryPreferencesGateway(context, prefs, repository)
 
     @Test
+    @org.robolectric.annotation.Config(qualifiers = "zh-rCN")
     fun `text orientation follows collection and survives preference migration`() {
         val collection = requireNotNull(repository.createCollection("layout_${System.nanoTime()}"))
         val chapter = requireNotNull(repository.createChildFolder(collection, "chapter"))
         val target = requireNotNull(repository.createCollection("layout_target_${System.nanoTime()}"))
         try {
-            val original = gateway.getUseHorizontalText(collection)
-            gateway.setUseHorizontalText(collection, !original)
-            assertEquals(!original, gateway.getUseHorizontalText(chapter))
+            prefs.edit().putBoolean("reading_horizontal_text_" + collection.absolutePath, false).apply()
+            val original = gateway.getBubbleLayoutMode(collection)
+            assertEquals(BubbleLayoutMode.AUTO, original)
+            gateway.setBubbleLayoutMode(collection, BubbleLayoutMode.VERTICAL)
+            assertEquals(BubbleLayoutMode.VERTICAL, gateway.getBubbleLayoutMode(chapter))
             gateway.migrateFolderSettings(collection, target)
-            assertEquals(!original, gateway.getUseHorizontalText(target))
+            assertEquals(BubbleLayoutMode.VERTICAL, gateway.getBubbleLayoutMode(target))
             gateway.clearFolderSettings(target)
-            assertEquals(original, gateway.getUseHorizontalText(target))
+            assertEquals(original, gateway.getBubbleLayoutMode(target))
         } finally {
             collection.deleteRecursively()
             target.deleteRecursively()
@@ -53,6 +57,47 @@ class FolderTranslationStyleTest {
     @org.robolectric.annotation.Config(qualifiers = "w320dp-h480dp-notnight")
     fun `narrow light dialog supports long text and explicit empty style`() {
         checkDialog()
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "zh-rTW-w320dp-h480dp-night-mdpi")
+    fun narrowDarkLayoutChoices() = checkLayoutChoices()
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "zh-rCN-w320dp-h480dp-notnight-mdpi")
+    fun narrowLightLayoutChoices() = checkLayoutChoices()
+
+    private fun checkLayoutChoices() {
+        val controller = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java)
+        controller.get().setTheme(R.style.Theme_MangaTranslator)
+        val activity = controller.setup().get()
+        try {
+            var mode = BubbleLayoutMode.HORIZONTAL
+            fun open(): androidx.appcompat.app.AlertDialog {
+                com.manga.translate.library.LibraryDialogs().showFolderBubbleLayoutDialog(activity, mode) { mode = it }
+                return org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            }
+            val dialog = open()
+            val list = dialog.listView
+            val decor = dialog.window!!.decorView
+            val exact = android.view.View.MeasureSpec.EXACTLY
+            decor.measure(android.view.View.MeasureSpec.makeMeasureSpec(320, exact),
+                android.view.View.MeasureSpec.makeMeasureSpec(320, exact))
+            decor.layout(0, 0, 320, 320)
+            assertEquals(BubbleLayoutMode.HORIZONTAL.ordinal, list.checkedItemPosition)
+            assertEquals(BubbleLayoutMode.entries.map { activity.getString(it.labelRes) },
+                (0 until list.count).map { list.getItemAtPosition(it) })
+            val auto = BubbleLayoutMode.AUTO.ordinal
+            list.setSelection(auto)
+            list.performItemClick(list.adapter.getView(auto, null, list), auto, list.adapter.getItemId(auto))
+            assertEquals(BubbleLayoutMode.AUTO, mode)
+            val reopened = open()
+            assertEquals(auto, reopened.listView.checkedItemPosition)
+            reopened.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE).performClick()
+            assertEquals(BubbleLayoutMode.AUTO, mode)
+        } finally {
+            controller.pause().stop().destroy()
+        }
     }
 
     private fun checkDialog() {

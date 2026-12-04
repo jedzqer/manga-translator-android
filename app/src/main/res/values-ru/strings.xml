@@ -48,8 +48,8 @@
     <string name="api_url_required">Пожалуйста, сначала заполните адрес API</string>
     <string name="missing_api_settings">Пожалуйста, сначала введите адрес API и Key в настройках.</string>
     <string name="missing_translate_api_settings">Пожалуйста, сначала введите адрес API, Key и название модели в настройках.</string>
-    <string name="text_layout_horizontal">В комиксах используется горизонтальная компоновка.</string>
-    <string name="bubble_vertical_text">Использовать вертикальную компоновку пузырьков</string>
+    <string name="text_layout_horizontal">Предпочитать горизонтальный текст в манге</string>
+    <string name="bubble_vertical_text">Предпочитать вертикальный текст в репликах</string>
     <string name="model_io_logging">Распечатать входные и выходные данные модели AI</string>
     <string name="theme_setting_button">Тема</string>
     <string name="theme_setting_title">Тема</string>
@@ -198,7 +198,7 @@
     <string name="floating_bubble_shape_hint">Форма пузырьковой коробки</string>
     <string name="floating_bubble_shape_rectangle">Прямоугольник</string>
     <string name="floating_bubble_shape_inscribed_ellipse">Вписанный эллипс</string>
-    <string name="floating_bubble_horizontal_text">Используйте горизонтальную компоновку для плавающих окон.</string>
+    <string name="floating_bubble_horizontal_text">Предпочитать горизонтальный текст в плавающем окне</string>
     <string name="floating_api_url_hint">Трансляция плавающего окна адреса API</string>
     <string name="floating_api_key_hint">Перевод плавающего окна API Key</string>
     <string name="floating_model_name_hint">Название модели перевода плавающего окна</string>
@@ -357,6 +357,12 @@
     <string name="folder_import_chapters">Импортировать подразделы</string>
     <string name="folder_export_collection">Экспортировать коллекцию</string>
     <string name="folder_export">Экспортировать мангу</string>
+    <string name="folder_typeset">Вписать текст</string>
+    <string name="folder_typeset_disable">Отключить вёрстку</string>
+    <string name="typeset_rebuilding">Обновление слоя с текстом…</string>
+    <string name="typeset_progress">Вёрстка страницы %1$d из %2$d…</string>
+    <string name="typeset_empty">В этой папке нет текста для вёрстки.</string>
+    <string name="typeset_failed">Не удалось выполнить вёрстку. Попробуйте ещё раз.</string>
     <string name="folder_translate">Перевести</string>
     <string name="folder_read">Начать чтение</string>
     <string name="folder_back">Назад</string>
@@ -393,8 +399,9 @@
     <string name="folder_bubble_layout_setting">Расположение текста в облачках</string>
     <string name="folder_bubble_layout_title">Выберите расположение текста</string>
     <string name="folder_bubble_layout_format">Расположение текста: %1$s</string>
-    <string name="folder_bubble_layout_vertical">Вертикальное</string>
-    <string name="folder_bubble_layout_horizontal">Горизонтальное</string>
+    <string name="folder_bubble_layout_vertical">Предпочитать вертикальный текст</string>
+    <string name="folder_bubble_layout_auto">Автоматическая вёрстка</string>
+    <string name="folder_bubble_layout_horizontal">Предпочитать горизонтальный текст</string>
     <string name="folder_language_setting">Настройка языка: %1$s</string>
     <string name="folder_language_setting_title">Выберите язык перевода</string>
     <string name="folder_language_to_target">Перевести на %1$s</string>

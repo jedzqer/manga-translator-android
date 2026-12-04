@@ -1,5 +1,6 @@
 package com.manga.translate.reader
 
+import com.manga.translate.model.BubbleLayoutMode
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -18,6 +19,9 @@ import android.view.View
 import android.view.ViewConfiguration
 import androidx.core.graphics.withClip
 import androidx.core.graphics.withTranslation
+import com.manga.translate.di.appContainer
+import com.manga.translate.rendering.drawTypesetOutline
+import com.manga.translate.rendering.TypesetOverlays
 import com.manga.translate.model.BubbleSource
 import com.manga.translate.model.BubbleTranslation
 import com.manga.translate.model.TranslationResult
@@ -25,11 +29,12 @@ import com.manga.translate.rendering.FreeTextBackground
 import com.manga.translate.rendering.FreeTextInpaint
 import com.manga.translate.rendering.BubbleColorSampler
 import com.manga.translate.rendering.BubbleFontResolver
-import com.manga.translate.rendering.BubbleShapePaths
 import com.manga.translate.rendering.BubbleTextColorResolver
 import com.manga.translate.rendering.BubbleTextLayoutCache
+import com.manga.translate.rendering.BubbleTextAvoidance
 import com.manga.translate.rendering.BubbleTextPlacement
-import com.manga.translate.rendering.BubbleTextScaling
+import com.manga.translate.rendering.PageBubbleGeometry
+import com.manga.translate.rendering.BubbleTextLayoutPreparer
 import com.manga.translate.rendering.VerticalTextRenderer
 import com.manga.translate.settings.NormalBubbleRenderSettings
 import com.manga.translate.settings.SettingsStore
@@ -110,7 +115,6 @@ class FloatingTranslationView @JvmOverloads constructor(
     private val displayRect = RectF()
     private val bubbleRect = RectF()
     private val bubbleBounds = RectF()
-    private val textRect = RectF()
     private val bubblePath = Path()
     private val hitRect = RectF()
     private val deleteRect = RectF()
@@ -134,12 +138,15 @@ class FloatingTranslationView @JvmOverloads constructor(
     private var startY = 0f
     private var lastX = 0f
     private var lastY = 0f
+    private val typesetOverlays = ReaderTypesetOverlays<BubbleIdentity>(context, ::requestFullRedraw)
+    private var typesetting = false
     private var dragging = false
     private var activeId: BubbleIdentity? = null
-    private var verticalLayoutEnabled = true
+    private var layoutMode = BubbleLayoutMode.AUTO
     private var contentZoomScale = 1f
     private var swipeTriggered = false
     private var longPressTriggered = false
+    private var deferTypesetting = false
     private var editMode = false
     private var createBubbleMode = false
     private var createBubbleShape = ManualBubbleShape.RECTANGLE
@@ -195,7 +202,7 @@ class FloatingTranslationView @JvmOverloads constructor(
 
     private data class CachedBubblePath(
         val signature: Long,
-        val path: Path,
+        val geometry: PageBubbleGeometry,
         val bounds: RectF
     )
 
@@ -300,7 +307,9 @@ class FloatingTranslationView @JvmOverloads constructor(
     }
 
     fun setSourceImageFile(imageFile: java.io.File?) {
-        if (sourceImageFile?.absolutePath == imageFile?.absolutePath) return
+        val enabled = imageFile?.parentFile?.let { context.appContainer.libraryPreferencesGateway.isTypesettingEnabled(it) } == true
+        if (sourceImageFile?.absolutePath == imageFile?.absolutePath && typesetting == enabled) return
+        typesetting = enabled
         sourceImageFile = imageFile
         bubbleColorCache.clear()
         cancelBubbleColorJobs()
@@ -329,8 +338,8 @@ class FloatingTranslationView @JvmOverloads constructor(
         requestFullRedraw()
     }
 
-    fun setVerticalLayoutEnabled(enabled: Boolean) {
-        verticalLayoutEnabled = enabled
+    fun setBubbleLayoutMode(mode: BubbleLayoutMode) {
+        layoutMode = mode
         requestFullRedraw()
     }
 
@@ -341,7 +350,11 @@ class FloatingTranslationView @JvmOverloads constructor(
         requestFullRedraw()
     }
 
-    fun setEditMode(enabled: Boolean) {
+    fun setEditMode(enabled: Boolean, deferTypesetting: Boolean = enabled) {
+        if (this.deferTypesetting != deferTypesetting) {
+            this.deferTypesetting = deferTypesetting
+            requestFullRedraw()
+        }
         if (editMode == enabled) return
         readingTapDetector.cancel()
         editMode = enabled
@@ -456,13 +469,15 @@ class FloatingTranslationView @JvmOverloads constructor(
         if (cullForInteraction) {
             updateCullRect(canvas)
         }
-        for (bubble in bubbles) {
+        if (typesetting) sourceImageFile?.let { drawTypesetOverlays(canvas, it) }
+        val avoidance = if (lightweightDraw) null else planTextPlacement()
+        for ((index, bubble) in bubbles.withIndex()) {
             // User-created empty frames stay visible outside edit mode so failed OCR
             // does not look like the bubble vanished.
             if (!bubble.hasDisplayText() && !editMode && bubble.source != BubbleSource.MANUAL) continue
             updateBubbleRect(bubbleRect, bubble)
             if (cullForInteraction && !RectF.intersects(bubbleRect, cullRect)) continue
-            drawBubble(canvas, bubble, lightweightDraw)
+            drawBubble(canvas, bubble, lightweightDraw, avoidance, index)
             if (editMode && bubble.isOwnedBy(currentImageName)) {
                 if (bubbleIdentity(bubble) != resizeModeId) {
                     drawDeleteIcon(canvas, bubbleRect)
@@ -1074,15 +1089,52 @@ class FloatingTranslationView @JvmOverloads constructor(
         return null
     }
 
+    private fun drawTypesetOverlays(canvas: Canvas, file: java.io.File) {
+        for (bubble in bubbles) {
+            if (!bubble.source.supportsTypesetting || !bubble.hasDisplayText()) continue
+            val key = bubbleIdentity(bubble)
+            if ((dragging && key == activeId) || (resizeDragActive && key == resizeDragId)) continue
+            updateBubbleRect(bubbleRect, bubble)
+            if (!RectF.intersects(bubbleRect, pageClipRect())) continue
+            val offset = offsets[key] ?: (0f to 0f)
+            val region = TypesetOverlays.region(bubble.rect, imageWidth, imageHeight, offset.first, offset.second)
+            val path = if (bubble.maskContour != null) resolveBubblePath(bubble, offset, 0)?.displayPath else null
+            val draw = { typesetOverlays.draw(canvas, displayRect, key, region, file, viewScope, deferTypesetting) }
+            if (path == null) draw() else canvas.withClip(path) { draw() }
+        }
+    }
+
+    private fun textFill(bubble: BubbleTranslation) = if (bubble.source == BubbleSource.TEXT_DETECTOR)
+        bubbleRenderSettings.freeBubbleTextFillPercent else bubbleRenderSettings.textFillPercent
+
+    private fun planTextPlacement(): BubbleTextAvoidance {
+        val plan = BubbleTextAvoidance(textLayoutCache, layoutMode, textPaint, Layout.Alignment.ALIGN_CENTER)
+        for ((index, bubble) in bubbles.withIndex()) {
+            if (!bubble.hasDisplayText()) continue
+            val offset = offsets[bubbleIdentity(bubble)] ?: (0f to 0f)
+            val shrink = if (typesetting && bubble.source.supportsTypesetting) 0 else resolveBubbleShrinkPercent(bubble)
+            val geometry = resolveBubblePath(bubble, offset, shrink) ?: continue
+            val moved = RectF(bubble.rect).apply { offset(offset.first, offset.second) }
+            plan.add(index, geometry.textRect, bubble.text, textFill(bubble),
+                BubbleTextPlacement.spillsAcrossPage(moved, imageHeight))
+        }
+        plan.resolve()
+        return plan
+    }
+
     private fun drawBubble(
         canvas: Canvas,
         bubble: BubbleTranslation,
-        lightweightDraw: Boolean
+        lightweightDraw: Boolean,
+        avoidance: BubbleTextAvoidance?,
+        index: Int
     ) {
         val offset = offsets[bubbleIdentity(bubble)] ?: 0f to 0f
-        val shrinkPercent = resolveBubbleShrinkPercent(bubble)
+        val typeset = typesetting && bubble.source.supportsTypesetting
+        val shrinkPercent = if (typeset) 0 else resolveBubbleShrinkPercent(bubble)
         val opacityAlpha = resolveBubbleOpacityAlpha(bubble)
-        val drawPath = resolveBubblePath(bubble, offset, shrinkPercent) ?: return
+        val geometry = resolveBubblePath(bubble, offset, shrinkPercent) ?: return
+        val drawPath = geometry.displayPath
         if (bubbleBounds.width() <= 0f || bubbleBounds.height() <= 0f) return
         val pageClip = pageClipRect()
         if (!RectF.intersects(bubbleBounds, pageClip)) return
@@ -1097,7 +1149,7 @@ class FloatingTranslationView @JvmOverloads constructor(
             imageHeight
         )
         var repairPatch: FreeTextInpaint.Patch? = null
-        val adaptTextBackground = bubble.source.isFreeBubble && bubbleRenderSettings.autoAdaptFreeBubbleColor
+        val adaptTextBackground = !typeset && bubble.source.isFreeBubble && bubbleRenderSettings.autoAdaptFreeBubbleColor
         if (adaptTextBackground) {
             if (opacityAlpha > 0) {
                 resolveRepairPatch(bubble, offset)?.let { patch ->
@@ -1108,17 +1160,20 @@ class FloatingTranslationView @JvmOverloads constructor(
             if (editMode && repairPatches[bubbleIdentity(bubble)]?.bitmap == null && !bubble.hasDisplayText()) {
                 canvas.drawPath(drawPath, previewStrokePaint)
             }
-        } else {
+        } else if (!typeset || !bubble.hasDisplayText()) {
             drawClippedPath(canvas, drawPath, pageClip)
         }
         if (lightweightDraw || !bubble.hasDisplayText()) return
-        val textRect = BubbleTextScaling.resolveTextRect(Path(drawPath))
+        val textRect = avoidance?.rect(index, geometry.textRect) ?: geometry.textRect
         if (textRect.width() <= 0f || textRect.height() <= 0f) return
         drawClippedContent(canvas, pageClip) {
-            val textFillPercent = if (bubble.source == BubbleSource.TEXT_DETECTOR)
-                bubbleRenderSettings.freeBubbleTextFillPercent else bubbleRenderSettings.textFillPercent
-            drawTextInRect(this, bubble.text, textRect, textFillPercent, startFromTop,
-                repairPatch, if (adaptTextBackground) opacityAlpha else 0)
+            if (typeset) clipPath(drawPath)
+            val textFillPercent = textFill(bubble)
+            geometry.drawInLayoutCoordinates(this) {
+                drawTextInRect(this, bubble.text, textRect, textFillPercent, startFromTop,
+                    repairPatch, if (adaptTextBackground) opacityAlpha else 0, geometry.layoutPage,
+                    if (typeset) typesetOverlays.ink(bubbleIdentity(bubble))?.outline ?: Color.TRANSPARENT else Color.TRANSPARENT)
+            }
         }
     }
 
@@ -1146,7 +1201,7 @@ class FloatingTranslationView @JvmOverloads constructor(
         bubble: BubbleTranslation,
         offset: Pair<Float, Float>,
         shrinkPercent: Int
-    ): Path? {
+    ): PageBubbleGeometry? {
         val identity = bubbleIdentity(bubble)
         val geometry = if (identity == resizeDragId && resizeDragActive && !resizeDragWorkingRect.isEmpty) {
             bubble.withResizedGeometry(resizeDragWorkingRect, imageWidth, imageHeight)
@@ -1155,33 +1210,21 @@ class FloatingTranslationView @JvmOverloads constructor(
         val cached = pathCache[identity]
         if (cached != null && cached.signature == signature) {
             bubbleBounds.set(cached.bounds)
-            return cached.path
+            return cached.geometry
         }
-        val path = Path()
-        BubbleShapePaths.buildPath(
-            outPath = path,
-            bubble = geometry,
-            sourceWidth = imageWidth,
-            sourceHeight = imageHeight,
-            originX = displayRect.left,
-            originY = displayRect.top,
-            scaleX = scaleX,
-            scaleY = scaleY,
-            offsetX = offset.first,
-            offsetY = offset.second,
-            shrinkPercent = shrinkPercent
-        )
-        path.computeBounds(bubbleBounds, true)
+        val pageGeometry = PageBubbleGeometry(geometry, imageWidth, imageHeight, displayRect,
+            shrinkPercent, offset.first, offset.second)
+        pageGeometry.displayPath.computeBounds(bubbleBounds, true)
         if (bubbleBounds.width() <= 0f || bubbleBounds.height() <= 0f) {
             pathCache.remove(identity)
             return null
         }
         pathCache[identity] = CachedBubblePath(
             signature = signature,
-            path = path,
+            geometry = pageGeometry,
             bounds = RectF(bubbleBounds)
         )
-        return path
+        return pageGeometry
     }
 
     private fun pathCacheSignature(
@@ -1278,6 +1321,12 @@ class FloatingTranslationView @JvmOverloads constructor(
         offset: Pair<Float, Float>,
         opacityAlpha: Int
     ) {
+        if (typesetting && bubble.source.supportsTypesetting) {
+            fillPaint.color = Color.WHITE
+            fillPaint.alpha = opacityAlpha
+            textPaint.color = typesetOverlays.ink(bubbleIdentity(bubble))?.fill ?: DEFAULT_TEXT_COLOR
+            return
+        }
         val useAutoAdaptColor = if (bubble.source.isFreeBubble) {
             bubbleRenderSettings.autoAdaptFreeBubbleColor
         } else {
@@ -1431,6 +1480,7 @@ class FloatingTranslationView @JvmOverloads constructor(
     }
 
     private fun cancelBubbleColorJobsExcept(validIdentities: Set<BubbleIdentity>) {
+        typesetOverlays.retain(validIdentities)
         repairRegions.keys.retainAll(validIdentities)
         repairPatches.keys.retainAll(validIdentities)
         repairJobs.keys.filterNot { it in validIdentities }.forEach { repairJobs.remove(it)?.cancel() }
@@ -1440,6 +1490,7 @@ class FloatingTranslationView @JvmOverloads constructor(
     }
 
     private fun cancelBubbleColorJobs() {
+        typesetOverlays.clear()
         repairRegions.clear()
         repairPatches.clear()
         repairJobs.values.forEach { it.cancel() }
@@ -1495,36 +1546,28 @@ class FloatingTranslationView @JvmOverloads constructor(
         textFillPercent: Int,
         startFromTop: Boolean,
         freeTextPatch: FreeTextInpaint.Patch?,
-        backingAlpha: Int
+        backingAlpha: Int,
+        layoutPage: RectF,
+        outline: Int
     ) {
-        if (verticalLayoutEnabled) {
+        val layout = textLayoutCache.prepare(layoutMode, rawText, rect.width().toInt().coerceAtLeast(1),
+            rect.height().toInt().coerceAtLeast(1), textFillPercent, textPaint, Layout.Alignment.ALIGN_CENTER)
+        if (layout is BubbleTextLayoutPreparer.Vertical) {
             canvas.withClip(rect) {
-                val layout = textLayoutCache.vertical(
-                    text = rawText,
-                    maxWidth = rect.width().toInt().coerceAtLeast(1),
-                    maxHeight = rect.height().toInt().coerceAtLeast(1),
-                    fillPercent = textFillPercent,
-                    basePaint = textPaint
-                )
                 val draw = { VerticalTextRenderer.draw(this, rect, layout.paint, layout.layout, startFromTop) }
-                FreeTextBackground.draw(freeTextPatch, displayRect, 0f, 0f, layout.paint, backingAlpha, draw)
+                FreeTextBackground.draw(freeTextPatch, layoutPage, 0f, 0f, layout.paint, backingAlpha) {
+                    drawTypesetOutline(layout.paint, outline, draw)
+                }
             }
-        } else {
-            val layout = textLayoutCache.horizontal(
-                text = rawText,
-                maxWidth = rect.width().toInt().coerceAtLeast(1),
-                maxHeight = rect.height().toInt().coerceAtLeast(1),
-                fillPercent = textFillPercent,
-                basePaint = textPaint,
-                alignment = Layout.Alignment.ALIGN_CENTER,
-                lineSpacing = 0f
-            )
+        } else if (layout is BubbleTextLayoutPreparer.Horizontal) {
             val left = BubbleTextPlacement.horizontalTextLeft(rect, layout.layout.width)
             val top = BubbleTextPlacement.horizontalTextTop(rect, layout.layout.height, startFromTop)
             canvas.withClip(rect) {
                 withTranslation(left, top) {
                     val draw = { layout.layout.draw(this) }
-                    FreeTextBackground.draw(freeTextPatch, displayRect, left, top, layout.paint, backingAlpha, draw)
+                    FreeTextBackground.draw(freeTextPatch, layoutPage, left, top, layout.paint, backingAlpha) {
+                        drawTypesetOutline(layout.paint, outline, draw)
+                    }
                 }
             }
         }
