@@ -29,7 +29,7 @@ On the **Library** screen:
 
 ### 2. Configure an API
 
-The app requires an API from a supported AI provider. See the [API Setup Guide](./API_Guide_EN.md) if you do not have one yet.
+The app requires your own API from an AI provider. If you do not have one yet, search online or ask an AI assistant to help you find a provider; check the provider's dashboard for the API URL, key, and model ID.
 
 > The app UI language determines the target language. Simplified Chinese, Traditional Chinese, English, Brazilian Portuguese, and Russian UIs translate into their respective languages.
 
@@ -41,6 +41,8 @@ In **Settings**, enter the API details for your provider:
 4. **Model name**: enter the exact model ID shown by the provider, or select one with **Get Model List** when available.
 
 Return to the library after saving the settings.
+
+> Troubleshooting: if **Get Model List** fails, check the API URL, format, key, account access, and network. An authentication error usually means the key is invalid, revoked, or pasted with extra spaces; a model-not-found error means the model ID is mistyped or unavailable to your account. Resolve rate-limit, billing, or quota errors in the provider dashboard; reducing concurrency can help avoid repeated rate limits.
 
 ### 3. Translate
 

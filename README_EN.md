@@ -6,7 +6,7 @@ An Android app for translating and reading manga. It detects speech bubbles and 
 
 **Bring your own translation API.** Detection and local OCR can run on your device; translation requires a configured AI service.
 
-[Download APK](https://github.com/jedzqer/manga-translator-android/releases) · [English Tutorial](./Tutorial/Tutorial_EN.md) · [API Guide](./Tutorial/API_Guide_EN.md)
+[Download APK](https://github.com/jedzqer/manga-translator-android/releases) · [English Tutorial](./Tutorial/Tutorial_EN.md)
 
 Requires Android 7.0 (API 24) or later.
 
@@ -65,7 +65,7 @@ Set the source language per folder: Japanese, English, Korean, Simplified Chines
 
 **What API URL should I enter?**
 
-Use the address supplied by your provider, such as `https://api.deepseek.com/v1`. OpenAI-compatible Chat appends `/chat/completions`; Responses appends `/responses`. URLs already ending in the matching endpoint are used as-is; the app does not insert `/v1`. OCR APIs support OpenAI-compatible Chat only. Match the format, model name and image-input support to your provider. See the [API Guide](./Tutorial/API_Guide_EN.md).
+Use the address supplied by your provider, such as `https://api.deepseek.com/v1`. OpenAI-compatible Chat appends `/chat/completions`; Responses appends `/responses`. URLs already ending in the matching endpoint are used as-is; the app does not insert `/v1`. OCR APIs support OpenAI-compatible Chat only. Match the format, model name and image-input support to your provider. See the [Configure an API section of the English Tutorial](./Tutorial/Tutorial_EN.md#2-configure-an-api).
 
 **What if requests exceed limits, time out or return incomplete translations?**
 

@@ -6,7 +6,7 @@
 
 **需要自备翻译 API。** 本地检测和 OCR 可在设备上运行，翻译仍需要配置 AI 服务。
 
-[下载 APK](https://github.com/jedzqer/manga-translator-android/releases) · [简中教程](./Tutorial/简中教程.md) · [API 获取指南](./Tutorial/API获取指南.md)
+[下载 APK](https://github.com/jedzqer/manga-translator-android/releases) · [简中教程](./Tutorial/简中教程.md)
 
 运行要求：Android 7.0（API 24）及以上。
 
@@ -65,7 +65,7 @@
 
 **API 地址怎么填？**
 
-使用服务商提供的地址，例如 `https://api.deepseek.com/v1`。OpenAI 兼容格式自动追加 `/chat/completions`，Responses 格式追加 `/responses`；已经包含对应端点时原样使用，不会自动插入 `/v1`。OCR API 仅支持 OpenAI 兼容 Chat。接口格式、模型名和图片输入能力需与服务商一致，详见 [API 获取指南](./Tutorial/API获取指南.md)。
+使用服务商提供的地址，例如 `https://api.deepseek.com/v1`。OpenAI 兼容格式自动追加 `/chat/completions`，Responses 格式追加 `/responses`；已经包含对应端点时原样使用，不会自动插入 `/v1`。OCR API 仅支持 OpenAI 兼容 Chat。接口格式、模型名和图片输入能力需与服务商一致，详见 [简中教程的「配置 API」章节](./Tutorial/简中教程.md#2-配置-api)。
 
 **请求超限、超时或译文不完整怎么办？**
 
