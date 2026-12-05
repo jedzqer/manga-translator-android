@@ -16,6 +16,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import java.io.File
+import com.manga.translate.rendering.TypesetOverlays
 import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
@@ -24,6 +26,34 @@ class FolderTranslationStyleTest {
     private val repository = LibraryRepository(context)
     private val prefs = context.getSharedPreferences("folder_style_test", Context.MODE_PRIVATE)
     private val gateway = LibraryPreferencesGateway(context, prefs, repository)
+
+    @Test
+    fun obsoleteTypesettingIsDisabledBeforeCleanupAndNewWorkSurvivesCleanup() {
+        val root = File(context.cacheDir, "typeset-upgrade-test").apply { mkdirs() }
+        try {
+            val folder = File(root, "chapter")
+            val legacyKey = "folder_typeset_" + folder.absolutePath
+            prefs.edit().putBoolean(legacyKey, true).apply()
+            val old = File(root, "typeset_v8").apply { mkdirs() }
+            File(old, "old.patch").writeText("old")
+            val current = File(root, TypesetOverlays.CACHE_DIRECTORY).apply { mkdirs() }
+            val patch = File(current, "new.patch").apply { writeText("new") }
+            val unrelated = File(root, "other").apply { mkdirs() }
+
+            assertFalse(gateway.isTypesettingEnabled(folder))
+            gateway.setTypesettingEnabled(folder, true)
+            gateway.clearObsoleteTypesettingFlags()
+            TypesetOverlays.clearObsoleteCaches(root)
+
+            assertFalse(prefs.contains(legacyKey))
+            assertFalse(old.exists())
+            assertTrue(patch.isFile)
+            assertTrue(unrelated.isDirectory)
+            assertTrue(gateway.isTypesettingEnabled(folder))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 
     @Test
     @org.robolectric.annotation.Config(qualifiers = "zh-rCN")

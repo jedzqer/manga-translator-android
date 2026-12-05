@@ -10,8 +10,6 @@ enum class BubbleSource(val jsonValue: String) {
 
     val isFreeBubble: Boolean get() = this == TEXT_DETECTOR || this == MANUAL
 
-    val supportsTypesetting: Boolean get() = this == TEXT_DETECTOR
-
     /** Only text-detector bubbles are subject to the free-bubble shrink setting. */
     val usesFreeBubbleShrink: Boolean get() = this == TEXT_DETECTOR
 

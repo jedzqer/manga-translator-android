@@ -938,7 +938,9 @@ class WebtoonReadingAdapter internal constructor(
             updateOverlayDisplayRect(width, height)
             binding.readingPageOverlay.setContentZoomScale(imageTransformController.currentContentZoomScale())
             binding.readingPageOverlay.setSourceBitmap(currentBitmap)
-            binding.readingPageOverlay.setSourceImageFile(boundFile)
+            val pageIndex = boundItem?.imageIndex
+            binding.readingPageOverlay.setSourceImageFile(boundFile,
+                pageIndex?.let { items.getOrNull(it - 1) }, pageIndex?.let { items.getOrNull(it + 1) })
             binding.readingPageOverlay.setCurrentImageName(boundFile?.name ?: resolved.imageName)
             binding.readingPageOverlay.setTranslations(resolved)
             binding.readingPageOverlay.setOffsets(if (lockedForEdit) lockedPageOffsets else emptyMap())

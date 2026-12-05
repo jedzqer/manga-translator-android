@@ -6,7 +6,7 @@ import com.manga.translate.rendering.projectPreviousSpillBubbles
 import com.manga.translate.storage.TranslationStore
 import java.io.File
 
-internal data class ExportPage(val image: File, val previousImage: File?) {
+internal data class ExportPage(val image: File, val previousImage: File?, val nextImage: File? = null) {
     fun loadTranslation(store: TranslationStore): TranslationResult? {
         val current = store.load(image)
         val previous = previousImage?.let(store::load) ?: return current

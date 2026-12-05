@@ -902,7 +902,7 @@ internal class LibraryExporter(
         var output: Bitmap? = null
         try {
             output = if (hasText && translation != null) {
-                renderer.render(bitmap, translation, layoutMode, imageFile)
+                renderer.render(bitmap, translation, layoutMode, imageFile, page.previousImage, page.nextImage)
             } else {
                 bitmap
             }
@@ -957,7 +957,7 @@ internal class LibraryExporter(
         } else {
             val bitmap = BitmapFactory.decodeFile(imageFile.absolutePath) ?: return false
             val output = if (hasText && translation != null) {
-                renderer.render(bitmap, translation, layoutMode, imageFile)
+                renderer.render(bitmap, translation, layoutMode, imageFile, page.previousImage, page.nextImage)
             } else {
                 bitmap
             }
@@ -985,7 +985,8 @@ internal class LibraryExporter(
     private fun exportPages(folder: File, images: List<File>): List<ExportPage> {
         val webtoon = preferencesGateway.getReadingMode(folder) == FolderReadingMode.WEBTOON_SCROLL
         return images.mapIndexed { index, image ->
-            ExportPage(image, if (webtoon) images.getOrNull(index - 1) else null)
+            if (webtoon) ExportPage(image, images.getOrNull(index - 1), images.getOrNull(index + 1))
+            else ExportPage(image, null)
         }
     }
 
@@ -1312,7 +1313,7 @@ internal class LibraryExporter(
         var output: Bitmap? = null
         try {
             output = if (hasText && translation != null) {
-                renderer.render(bitmap, translation, layoutMode, imageFile)
+                renderer.render(bitmap, translation, layoutMode, imageFile, page.previousImage, page.nextImage)
             } else {
                 bitmap
             }

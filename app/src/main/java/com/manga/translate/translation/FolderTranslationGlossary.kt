@@ -8,6 +8,7 @@ import com.manga.translate.storage.ExtractStateStore
 import com.manga.translate.storage.GlossaryStore
 import com.manga.translate.storage.SynopsisStore
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -78,18 +79,16 @@ internal class FolderTranslationGlossary(
     /** Complete extraction for every chunk before recording the window as extracted. */
     suspend fun extractWindow(
         folder: File,
-        pages: List<PageOcrResult>,
+        glossaryPages: List<PageOcrResult>,
         glossary: MutableMap<String, String>,
         extractState: MutableSet<String>,
-        shouldSkip: (PageOcrResult) -> Boolean,
         onProgress: suspend (String) -> Unit,
         onInvalidResponse: suspend (String) -> Boolean
     ): Boolean {
-        val glossaryPages = pages.filterNot(shouldSkip)
         var extractionComplete = true
         var hadModelError = false
         val glossaryImage = glossaryPages.firstOrNull()?.imageFile?.name.orEmpty()
-        val units = glossaryPageUnits(glossaryPages)
+        val units = withContext(Dispatchers.Default) { glossaryPageUnits(glossaryPages) }
         currentCoroutineContext().ensureActive()
         onProgress(glossaryImage)
         while (units.isNotEmpty()) {

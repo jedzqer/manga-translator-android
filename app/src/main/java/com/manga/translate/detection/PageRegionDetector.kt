@@ -794,7 +794,13 @@ internal class PageRegionDetector(
             bitmap.recycleSafely()
         } ?: return emptyList()
         val bubbles = detected.bubbleDetections
-            .map { it.copy(rect = it.rect.offsetBy(band.left, band.top), maskContour = null) }
+            .map { detection ->
+                val contour = detection.maskContour?.mapIndexed { index, point ->
+                    if (index % 2 == 0) (band.left + point * band.width()) / stitched.width
+                    else (band.top + point * band.height()) / stitched.seamY
+                }?.toFloatArray()
+                detection.copy(rect = detection.rect.offsetBy(band.left, band.top), maskContour = contour)
+            }
             .filter { isSeamCrossingDetection(it.rect, band, stitched.seamY, stitched.height) }
         if (bubbles.isNotEmpty()) {
             AppLogger.log(logTag, "Seam detection found ${bubbles.size} bubble(s) across y=${stitched.seamY}")
@@ -830,8 +836,8 @@ internal class PageRegionDetector(
             width = pageWidth,
             height = pageHeight,
             detections = balloons,
-            textBlocks = dualTextBlocks(filterOverlapping(
-                textRects, balloons.map { it.rect }, TEXT_IOU_THRESHOLD
+            textBlocks = dualTextBlocks(filterTextOutsideBalloons(
+                textRects, balloons, pageWidth, pageHeight
             ), pageWidth, pageHeight),
             detectionMode = PageRegionDetectionMode.TILED_LONG,
             allTextDetections = allText,
@@ -1025,32 +1031,13 @@ internal class PageRegionDetector(
             width = bitmap.width,
             height = bitmap.height,
             detections = balloons,
-            textBlocks = dualTextBlocks(filterOverlapping(
-                raw.freeTextRects, buildTextSuppressionRects(balloons, bitmap), TEXT_IOU_THRESHOLD
+            textBlocks = dualTextBlocks(filterTextOutsideBalloons(
+                raw.freeTextRects, balloons, bitmap.width, bitmap.height, expandRectFallback = true
             ), bitmap.width, bitmap.height),
             allTextDetections = raw.textDetections,
             detectionComplete = raw.detectionComplete,
             detectionMode = PageRegionDetectionMode.FULL
         )
-    }
-
-    private fun buildTextSuppressionRects(
-        detections: List<BubbleDetection>,
-        bitmap: Bitmap
-    ): List<RectF> {
-        return detections.map { detection ->
-            val rect = detection.rect
-            val pad = max(
-                TranslationCoreDefaults.PageRegionMaskExpandMin,
-                max(1f, rect.height()) * TranslationCoreDefaults.PageRegionMaskExpandRatio
-            )
-            RectF(
-                (rect.left - pad).coerceIn(0f, bitmap.width.toFloat()),
-                (rect.top - pad).coerceIn(0f, bitmap.height.toFloat()),
-                (rect.right + pad).coerceIn(0f, bitmap.width.toFloat()),
-                (rect.bottom + pad).coerceIn(0f, bitmap.height.toFloat())
-            )
-        }
     }
 
     private fun buildDetectionResult(
@@ -1065,14 +1052,24 @@ internal class PageRegionDetector(
         tiles: List<DetectionTile> = emptyList()
     ): PageRegionDetectionResult {
         val bubbleRects = detections.map { it.rect }
-        val regions = buildRegions(detections, bubbleRects, textBlocks, detectedTextLines)
+        // Detector boxes can cut through outer glyphs. Add a small crop margin only
+        // after suppression and grouping, so it cannot join neighboring text blocks.
+        val cropBlocks = textBlocks.map { block ->
+            val rect = RectF(block.rect)
+            val shortSide = min(rect.width(), rect.height())
+            val margin = min(shortSide * 0.1f, min(width, height) * 0.015f)
+            rect.inset(-margin, -margin)
+            rect.intersect(0f, 0f, width.toFloat(), height.toFloat())
+            block.copy(rect = rect, maskContour = normalizedRectContour(rect, width, height))
+        }
+        val regions = buildRegions(detections, bubbleRects, cropBlocks, detectedTextLines)
         return PageRegionDetectionResult(
             width = width,
             height = height,
             bubbleDetections = detections,
             allTextDetections = allTextDetections,
             tiles = tiles,
-            textRects = textBlocks.map { it.rect },
+            textRects = cropBlocks.map { it.rect },
             regions = regions,
             detectionComplete = detectionComplete,
             detectionMode = detectionMode
@@ -1363,15 +1360,6 @@ internal class PageRegionDetector(
         }
     }
 
-    private fun filterOverlapping(
-        textRects: List<RectF>,
-        bubbleRects: List<RectF>,
-        threshold: Float
-    ): List<RectF> {
-        if (bubbleRects.isEmpty()) return textRects
-        return textRects.filterNot { shouldFilterTextRectByBubbles(it, bubbleRects, threshold) }
-    }
-
     private fun filterTinyBubbleDetections(
         detections: List<BubbleDetection>,
         bitmap: Bitmap,
@@ -1475,7 +1463,6 @@ internal class PageRegionDetector(
     }
 
     companion object {
-        private const val TEXT_IOU_THRESHOLD = TranslationCoreDefaults.PageRegionTextIouThreshold
         private const val TINY_BUBBLE_SHORT_SIDE_MIN_PX = TranslationCoreDefaults.TinyBubbleShortSideMinPx
         private const val TINY_BUBBLE_LONG_SIDE_MIN_PX = TranslationCoreDefaults.TinyBubbleLongSideMinPx
         private const val TINY_BUBBLE_SHORT_SIDE_RATIO = TranslationCoreDefaults.TinyBubbleShortSideRatio
@@ -1636,7 +1623,7 @@ internal fun shouldFilterTextRectByBubble(
         rectContains(bubbleRect, textRect)
 }
 
-/** Suppress text spanning multiple balloons without counting their gaps or overlaps twice. */
+/** Measure text coverage by one or more balloons without counting gaps or overlaps twice. */
 internal fun shouldFilterTextRectByBubbles(
     textRect: RectF,
     bubbleRects: List<RectF>,
@@ -1651,7 +1638,11 @@ internal fun shouldFilterTextRectByBubbles(
             min(textRect.right, bubble.right), min(textRect.bottom, bubble.bottom)
         ).takeIf { it.width() > 0f && it.height() > 0f }
     }
-    if (intersections.size < 2) return false
+    if (intersections.isEmpty()) return false
+    // A short line can protrude slightly from one large balloon and still have very low IoU.
+    if (intersections.size == 1) {
+        return rectAreaValue(intersections.single()) / textArea >= BUBBLE_TEXT_COVERAGE_THRESHOLD
+    }
 
     // Integrate the union of clipped rectangles in vertical strips. A bounding box
     // would also suppress unrelated text in the empty space between balloons.
@@ -1669,10 +1660,72 @@ internal fun shouldFilterTextRectByBubbles(
         }
         coveredArea += (right - left) * coveredHeight
     }
-    return coveredArea / textArea >= MULTI_BUBBLE_TEXT_COVERAGE_THRESHOLD
+    return coveredArea / textArea >= BUBBLE_TEXT_COVERAGE_THRESHOLD
 }
 
-private const val MULTI_BUBBLE_TEXT_COVERAGE_THRESHOLD = 0.8f
+private const val BUBBLE_TEXT_COVERAGE_THRESHOLD = 0.8f
+private const val TEXT_COVERAGE_SAMPLE_ROWS = 32
+
+internal fun filterTextOutsideBalloons(
+    textRects: List<RectF>,
+    balloons: List<BubbleDetection>,
+    imageWidth: Int,
+    imageHeight: Int,
+    expandRectFallback: Boolean = false
+): List<RectF> {
+    if (textRects.isEmpty() || balloons.isEmpty()) return textRects
+    val (contoured, rectangleOnly) = balloons.partition { detection ->
+        detection.maskContour?.let { it.size >= 6 && it.size % 2 == 0 && it.all(Float::isFinite) } == true
+    }
+    val fallbackRects = rectangleOnly.map { detection ->
+        val rect = detection.rect
+        if (!expandRectFallback) return@map rect
+        val pad = max(
+            TranslationCoreDefaults.PageRegionMaskExpandMin,
+            max(1f, rect.height()) * TranslationCoreDefaults.PageRegionMaskExpandRatio
+        )
+        RectF(
+            (rect.left - pad).coerceAtLeast(0f),
+            (rect.top - pad).coerceAtLeast(0f),
+            (rect.right + pad).coerceAtMost(imageWidth.toFloat()),
+            (rect.bottom + pad).coerceAtMost(imageHeight.toFloat())
+        )
+    }
+    return textRects.filterNot { text ->
+        val candidates = contoured.filter { RectF.intersects(it.rect, text) }
+        shouldFilterTextRectByBubbles(text, fallbackRects, TranslationCoreDefaults.PageRegionTextIouThreshold) ||
+            (candidates.isNotEmpty() && text.width() > 0f && text.height() > 0f &&
+                balloonCoverage(text, candidates, fallbackRects, imageWidth, imageHeight) >=
+                BUBBLE_TEXT_COVERAGE_THRESHOLD)
+    }
+}
+
+private fun balloonCoverage(
+    text: RectF,
+    balloons: List<BubbleDetection>,
+    fallbackRects: List<RectF>,
+    imageWidth: Int,
+    imageHeight: Int
+): Float {
+    val rectangles = fallbackRects.filter { RectF.intersects(it, text) }
+    var coveredWidth = 0f
+    // The detector and tile merger build contours from left and right scanline envelopes.
+    // Integrate the union of their intersections with the text over uniformly spaced rows.
+    for (row in 0 until TEXT_COVERAGE_SAMPLE_ROWS) {
+        val y = text.top + text.height() * ((row + 0.5f) / TEXT_COVERAGE_SAMPLE_ROWS)
+        val intervals = balloons.mapNotNull { balloon ->
+            val bounds = contourHorizontalBounds(requireNotNull(balloon.maskContour), y / imageHeight)
+            bounds?.let { (left, right) -> left * imageWidth to right * imageWidth }
+        } + rectangles.filter { y >= it.top && y < it.bottom }.map { it.left to it.right }
+        var right = text.left
+        for ((start, end) in intervals.sortedBy { it.first }) {
+            val clippedEnd = min(end, text.right)
+            coveredWidth += (clippedEnd - max(start, right)).coerceAtLeast(0f)
+            right = max(right, clippedEnd)
+        }
+    }
+    return coveredWidth / (text.width() * TEXT_COVERAGE_SAMPLE_ROWS)
+}
 
 private fun shouldTreatPartiallyShiftedRectsAsSameBubble(
     a: RectF,

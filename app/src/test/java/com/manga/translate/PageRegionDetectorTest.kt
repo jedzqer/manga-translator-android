@@ -3,6 +3,7 @@ package com.manga.translate
 import android.app.Application
 import android.graphics.RectF
 import com.manga.translate.detection.BubbleDetection
+import com.manga.translate.detection.BubbleDetector
 import com.manga.translate.detection.BubblePriorityCandidate
 import com.manga.translate.detection.DetectionTile
 import com.manga.translate.detection.RectGeometryDeduplicator
@@ -11,6 +12,7 @@ import com.manga.translate.detection.TextLineOrientation
 import com.manga.translate.detection.adaptiveNextTileTop
 import com.manga.translate.detection.buildTileTextSuppressionRects
 import com.manga.translate.detection.choosePreferredBubbleCandidateIndex
+import com.manga.translate.detection.filterTextOutsideBalloons
 import com.manga.translate.detection.longImageBubbleDetectionTileHeight
 import com.manga.translate.detection.longImageBubbleDetectionInputHeight
 import com.manga.translate.detection.longImageMaxRegionHeight
@@ -47,6 +49,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.RobolectricTestRunner
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -727,6 +732,55 @@ class PageRegionDetectorTest {
 
         assertFalse(shouldFilterTextRectByBubble(adjacentText, bubble, 0.2f))
         assertTrue(shouldFilterTextRectByBubble(containedText, bubble, 0.2f))
+    }
+
+    @Test
+    fun `tile text protruding from a single balloon is suppressed but adjacent lettering survives`() {
+        val bubble = RectF(0f, 0f, 300f, 300f)
+        val inside = RectF(202f, 100f, 302f, 120f)
+        val outside = RectF(298f, 100f, 398f, 120f)
+        val balloons = listOf(bubble, RectF(500f, 0f, 800f, 300f))
+
+        assertTrue(shouldFilterTextRectByBubbles(inside, balloons, 0.2f))
+        assertFalse(shouldFilterTextRectByBubbles(outside, balloons, 0.2f))
+    }
+
+    @Test
+    fun `ordinary and tiled pages retain ellipse corner lettering and suppress protruding interior text`() {
+        val bubble = RectF(0f, 0f, 300f, 200f)
+        val cornerText = RectF(15f, 0f, 65f, 20f)
+        val interiorText = RectF(202f, 90f, 302f, 110f)
+        val textRects = listOf(cornerText, interiorText)
+        for ((height, expandFallback) in listOf(300 to true, 1200 to false)) {
+            val contour = FloatArray(64) { index ->
+                val angle = 2.0 * PI * (index / 2) / 32.0
+                if (index % 2 == 0) (150.0 + 150.0 * cos(angle)).toFloat() / 300
+                else (100.0 + 100.0 * sin(angle)).toFloat() / height
+            }
+            val detection = BubbleDetection(bubble, 0.9f, BubbleDetector.CLASS_BALLOON, contour)
+            assertEquals(
+                listOf(cornerText),
+                filterTextOutsideBalloons(textRects, listOf(detection), 300, height, expandFallback)
+            )
+            assertEquals(
+                emptyList<RectF>(),
+                filterTextOutsideBalloons(
+                    textRects, listOf(detection.copy(maskContour = null)), 300, height, expandFallback
+                )
+            )
+        }
+    }
+
+    @Test
+    fun `text coverage combines a contour and rectangle without counting their overlap twice`() {
+        val text = RectF(40f, 90f, 160f, 110f)
+        val contour = floatArrayOf(0f, 0f, 0.45f, 0f, 0.45f, 1f, 0f, 1f)
+        val contoured = BubbleDetection(RectF(0f, 0f, 100f, 200f), 0.9f, BubbleDetector.CLASS_BALLOON, contour)
+        val connected = BubbleDetection(RectF(110f, 0f, 200f, 200f), 0.9f, BubbleDetector.CLASS_BALLOON)
+        val overlapping = connected.copy(rect = RectF(0f, 0f, 95f, 200f))
+
+        assertEquals(emptyList<RectF>(), filterTextOutsideBalloons(listOf(text), listOf(contoured, connected), 200, 200))
+        assertEquals(listOf(text), filterTextOutsideBalloons(listOf(text), listOf(contoured, overlapping), 200, 200))
     }
 
     @Test

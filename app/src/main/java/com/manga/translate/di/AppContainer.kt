@@ -53,7 +53,6 @@ internal class AppContainer(private val appContext: Context) {
     val bubbleTextRecognizer =
         com.manga.translate.ocr.BubbleTextRecognizer(llmClient, ocrEngineRegistry)
     val translationStore = TranslationStore(java.io.File(appContext.cacheDir, "library_status"))
-    val folderTypesetter = com.manga.translate.library.FolderTypesetter(libraryRepository, translationStore, typesetOverlays)
     val ocrStore = OcrStore()
     val glossaryStore = GlossaryStore()
     val extractStateStore = ExtractStateStore()
@@ -64,6 +63,7 @@ internal class AppContainer(private val appContext: Context) {
     private val libraryPrefs = appContext.getSharedPreferences(LIBRARY_PREFS_NAME, Context.MODE_PRIVATE)
 
     val libraryPreferencesGateway = LibraryPreferencesGateway(appContext, libraryPrefs, libraryRepository)
+    val folderTypesetter = com.manga.translate.library.FolderTypesetter(libraryRepository, translationStore, settingsStore, typesetOverlays, libraryPreferencesGateway)
     val translationStrategyResolver = TranslationStrategyResolver { folder, globalStyle ->
         libraryPreferencesGateway.resolveTranslationStyle(folder, globalStyle)
     }

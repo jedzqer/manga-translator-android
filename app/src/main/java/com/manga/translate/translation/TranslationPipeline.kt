@@ -323,7 +323,7 @@ internal class TranslationPipeline(
                             bubbleSource = BubbleSource.BUBBLE_DETECTOR
                         )
                         text.takeIf { it.isNotBlank() }?.let {
-                            OcrBubble(-1, detection.rect, it, BubbleSource.BUBBLE_DETECTOR)
+                            OcrBubble(-1, detection.rect, it, BubbleSource.BUBBLE_DETECTOR, maskContour = detection.maskContour)
                         }
                     }
                     if (recovered.isEmpty()) return@withContext null

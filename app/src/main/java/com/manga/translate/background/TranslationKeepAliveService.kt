@@ -634,7 +634,7 @@ class TranslationKeepAliveService : Service() {
             total: Int?
         ) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            ensureChannel(context, manager)
+            // onStartCommand creates the foreground channel before accepting a task.
             val notification = buildNotification(context, title, message, content, progress, total)
             manager.notify(NOTIFICATION_ID, notification)
         }

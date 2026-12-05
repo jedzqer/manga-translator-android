@@ -111,14 +111,19 @@ class PdfImportDeviceTest {
                 assertEquals(1, picker.hits)
 
                 val automation = instrumentation.uiAutomation
-                val title = context.getString(R.string.memory_warning_title)
+                lateinit var title: String
+                lateinit var estimate: String
+                lateinit var continueLabel: String
+                scenario.onActivity { activity ->
+                    title = activity.getString(R.string.memory_warning_title)
+                    estimate = Formatter.formatShortFileSize(activity, plan.peakBytes)
+                    continueLabel = activity.getString(R.string.import_anyway)
+                }
                 await(title) {
                     automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(title)
                         ?.isNotEmpty() == true
                 }
-                val estimate = Formatter.formatShortFileSize(context, plan.peakBytes)
                 assertTrue(automation.rootInActiveWindow.findAccessibilityNodeInfosByText(estimate).isNotEmpty())
-                val continueLabel = context.getString(R.string.import_anyway)
                 val continueButton = automation.rootInActiveWindow
                     .findAccessibilityNodeInfosByText(continueLabel).single()
                 assertTrue(continueButton.performAction(AccessibilityNodeInfo.ACTION_CLICK))

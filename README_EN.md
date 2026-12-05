@@ -1,4 +1,4 @@
-[中文](./README.md) | English
+[中文](./README.md) | English | [Português (Brasil)](./README_PT_BR.md) | [Русский](./README_RU.md)
 
 # Manga Translator 📖
 
@@ -37,7 +37,7 @@ Requires Android 7.0 (API 24) or later.
 
 “Pages per request” accepts 1–500; 1 disables merging, and VL uses at most 50 pages per request. Merging affects AI requests only: images and results remain separate pages. The app adjusts processing windows to available memory, and text requests are also batched against the model context budget.
 
-Model context settings accept separate maximum input, maximum output and total context limits. Empty fields use app defaults, which are not verified provider limits. Enter the limits of your actual model, especially for local deployments with smaller context windows.
+Model context settings accept separate maximum input, maximum output and total context limits. Leave a field blank if its limit is unknown. The service enforces its actual limits. Enter the limits of your actual model, especially for local deployments with smaller context windows.
 
 ## Supported Languages
 
@@ -51,7 +51,7 @@ The translation target follows the UI language:
 | Português (Brasil) | Brazilian Portuguese |
 | Русский | Russian |
 
-Set the source language per folder: Japanese, English, Korean, Simplified Chinese, Traditional Chinese, mixed Chinese/English, French, Spanish, Portuguese, German, Italian or Russian. Russian recognition requires API OCR. Screen translation lets you choose the source language and horizontal or vertical layout when starting.
+Set the source language per folder: Japanese, English, Korean, Simplified Chinese, Traditional Chinese, mixed Chinese/English, French, Spanish, Portuguese, German, Italian or Russian. Russian recognition requires API OCR. When starting screen translation, choose the source language. For Simplified or Traditional Chinese translations, you can also choose a layout direction.
 
 ## Quick Start
 

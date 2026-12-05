@@ -70,19 +70,18 @@ internal class FolderFullTranslationWorkflow(
                 },
                 process = { prepared, offset ->
                     val preparedPages = prepared.filterNotNull()
-                    val ocrResults = preparedPages.mapNotNull { it.ocrResult }
+                    val glossaryPages = withContext(Dispatchers.IO) {
+                        preparedPages.mapNotNull { it.ocrResult }.filterNot {
+                            translationPipeline.hasValidTranslation(it.imageFile)
+                        }
+                    }
                     val preprocessFailures = prepared.size - preparedPages.size
-                    val glossaryImage = ocrResults.firstOrNull {
-                        !translationPipeline.hasValidTranslation(it.imageFile)
-                    }?.imageFile?.name.orEmpty()
+                    val glossaryImage = glossaryPages.firstOrNull()?.imageFile?.name.orEmpty()
                     if (glossaryLifecycle.extractWindow(
                         folder = folder,
-                        pages = ocrResults,
+                        glossaryPages = glossaryPages,
                         glossary = glossary,
                         extractState = extractState,
-                        shouldSkip = {
-                            translationPipeline.hasValidTranslation(it.imageFile)
-                        },
                         onProgress = { onGlossaryProgress(offset, pages.size, it) },
                         onInvalidResponse = onModelResponseError
                     )) {

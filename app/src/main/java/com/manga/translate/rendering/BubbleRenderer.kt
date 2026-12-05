@@ -45,7 +45,9 @@ class BubbleRenderer(context: Context) {
         source: Bitmap,
         translation: TranslationResult,
         layoutMode: BubbleLayoutMode,
-        imageFile: File? = null
+        imageFile: File? = null,
+        previousImage: File? = null,
+        nextImage: File? = null
     ): Bitmap {
         ensureTypefaceAsync()
         return ImageProcessingGuards.withRenderPermit(
@@ -56,7 +58,7 @@ class BubbleRenderer(context: Context) {
             try {
                 renderInternal(source, translation, layoutMode, imageFile?.takeIf {
                     it.parentFile?.let(appContext.appContainer.libraryPreferencesGateway::isTypesettingEnabled) == true
-                })
+                }, previousImage, nextImage)
             } catch (e: OutOfMemoryError) {
                 AppLogger.log(
                     "BubbleRenderer",
@@ -98,12 +100,14 @@ class BubbleRenderer(context: Context) {
         source: Bitmap,
         translation: TranslationResult,
         layoutMode: BubbleLayoutMode,
-        typesetFile: File?
+        typesetFile: File?,
+        previousImage: File?,
+        nextImage: File?
     ): Bitmap {
         val output = ensureMutableArgbBitmap(source)
         // When render mutates the caller's bitmap, preserve an untouched image for
         // background sampling so overlapping free bubbles do not sample prior fills.
-        val samplingBitmap = if (output === source && translation.bubbles.any { typesetFile == null || !it.source.supportsTypesetting }) {
+        val samplingBitmap = if (output === source && translation.bubbles.any { typesetFile == null || it.source != BubbleSource.TEXT_DETECTOR }) {
             source.copy(Bitmap.Config.ARGB_8888, false)
                 ?: throw OutOfMemoryError("Failed to allocate bitmap sampling snapshot")
         } else {
@@ -122,20 +126,23 @@ class BubbleRenderer(context: Context) {
         }
         try {
             val inkColors = mutableMapOf<BubbleTranslation, TypesetInk>()
+            val repaired = mutableSetOf<BubbleTranslation>()
             if (typesetFile != null) {
                 val page = RectF(0f, 0f, output.width.toFloat(), output.height.toFloat())
                 for (bubble in translation.bubbles) {
-                    if (!bubble.source.supportsTypesetting || !bubble.hasDisplayText()) continue
-                    val region = TypesetOverlays.region(bubble.rect, translation.width, translation.height)
+                    val region = TypesetRegion.from(bubble, translation.width, translation.height, bubbleRenderSettings,
+                        previous = previousImage, next = nextImage) ?: continue
                     val patch = appContext.appContainer.typesetOverlays.patch(typesetFile, region) ?: continue
-                    inkColors[bubble] = patch.ink
+                    patch.ink?.let { inkColors[bubble] = it }
+                    val bitmap = patch.bitmap ?: continue
+                    repaired.add(bubble)
                     try {
                         if (bubble.maskContour == null) patch.draw(canvas, page) else {
-                            val geometry = PageBubbleGeometry(bubble, translation.width, translation.height, page, 0)
+                            val geometry = PageBubbleGeometry(bubble, translation.width, translation.height, page, resolveBubbleShrinkPercent(bubble))
                             canvas.withClip(geometry.displayPath) { patch.draw(this, page) }
                         }
                     } finally {
-                        patch.bitmap.recycle()
+                        bitmap.recycle()
                     }
                 }
             }
@@ -143,9 +150,8 @@ class BubbleRenderer(context: Context) {
             val layouts = BubbleTextLayoutCache()
             val avoidance = BubbleTextAvoidance(layouts, layoutMode, textPaint, Layout.Alignment.ALIGN_CENTER)
             val geometries = translation.bubbles.mapIndexed { index, bubble ->
-                val typeset = typesetFile != null && bubble.source.supportsTypesetting
                 PageBubbleGeometry(bubble, translation.width, translation.height, page,
-                    if (typeset) 0 else resolveBubbleShrinkPercent(bubble)).also {
+                    resolveBubbleShrinkPercent(bubble)).also {
                     avoidance.add(index, it.textRect, bubble.text.trim(), textFill(bubble),
                         BubbleTextPlacement.spillsAcrossPage(bubble.rect, translation.height))
                 }
@@ -155,8 +161,8 @@ class BubbleRenderer(context: Context) {
                 val text = bubble.text.trim()
                 if (text.isBlank()) continue
                 val opacityAlpha = resolveBubbleOpacityAlpha(bubble)
-                val typeset = typesetFile != null && bubble.source.supportsTypesetting
-                val useAutoAdaptColor = !typeset && if (bubble.source.isFreeBubble) {
+                val typeset = bubble in repaired
+                val useAutoAdaptColor = bubble !in inkColors && if (bubble.source.isFreeBubble) {
                     bubbleRenderSettings.autoAdaptFreeBubbleColor
                 } else {
                     bubbleRenderSettings.autoAdaptBubbleColor
@@ -210,7 +216,7 @@ class BubbleRenderer(context: Context) {
                         textRect = avoidance.rect(index, geometry.textRect),
                         layouts = layouts,
                         layoutMode = layoutMode,
-                        clipTextToPath = typeset,
+                        clipTextToPath = typeset || bubble in inkColors,
                         outline = inkColors[bubble]?.outline ?: Color.TRANSPARENT,
                         fillBackground = !typeset && !(bubble.source.isFreeBubble && useAutoAdaptColor),
                         startFromTop = BubbleTextPlacement.spillsAcrossPage(bubble.rect, translation.height),

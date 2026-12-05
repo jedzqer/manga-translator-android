@@ -8,10 +8,12 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import com.manga.translate.di.appContainer
+import com.manga.translate.platform.StitchedBitmapCropSource
 import com.manga.translate.platform.PipelineBitmapDecoder
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -23,8 +25,9 @@ import kotlinx.coroutines.withContext
 
 /** Source-image coordinates are normalized to the whole page, including for webtoon segments. */
 internal class TypesetOverlays(private val context: Context) {
-    class Patch(val bitmap: Bitmap, private val bounds: RectF, val ink: TypesetInk) {
+    class Patch(val bitmap: Bitmap?, val bounds: RectF, val ink: TypesetInk?) {
         fun draw(canvas: Canvas, page: RectF) {
+            bitmap ?: return
             val dst = RectF(page.left + bounds.left * page.width(), page.top + bounds.top * page.height(),
                 page.left + bounds.right * page.width(), page.top + bounds.bottom * page.height())
             canvas.drawBitmap(bitmap, null, dst, paint)
@@ -33,42 +36,64 @@ internal class TypesetOverlays(private val context: Context) {
         private companion object { val paint = Paint(Paint.FILTER_BITMAP_FLAG) }
     }
 
-    private val directory = File(context.cacheDir, "typeset_v6")
+    private val directory = File(context.cacheDir, CACHE_DIRECTORY)
     private val preparation = Mutex()
     private var model: ComicTextMask? = null
 
-    suspend fun patch(file: File, bounds: RectF): Patch? = withContext(Dispatchers.IO) {
-        val clipped = RectF(bounds)
-        if (!clipped.intersect(0f, 0f, 1f, 1f)) return@withContext null
-        preparation.withLock { load(file, clipped) }
+    suspend fun patch(file: File, region: TypesetRegion): Patch? = withContext(Dispatchers.IO) {
+        preparation.withLock {
+            val seam = region.seam
+            if (seam != null) return@withLock seamPatch(file, region, seam)
+            val size = requireNotNull(PipelineBitmapDecoder.readImageSize(file))
+            load(fileIdentity(file), size.width, size.height, region) { pixels ->
+                PipelineBitmapDecoder.openCropSource(file)?.use { it.decodeRegion(pixels, 1024) }
+            }
+        }
     }
 
-    private suspend fun load(file: File, bounds: RectF): Patch {
-        val size = requireNotNull(PipelineBitmapDecoder.readImageSize(file))
-        val pixels = RectF(floor(bounds.left * size.width), floor(bounds.top * size.height),
-            ceil(bounds.right * size.width), ceil(bounds.bottom * size.height))
+    private fun fileIdentity(file: File) = listOf(file.absolutePath, file.length(), file.lastModified()).joinToString("|")
+
+    private suspend fun seamPatch(file: File, region: TypesetRegion, seam: TypesetSeam): Patch? {
+        val upper = if (seam.onLowerPage) seam.neighbor else file
+        val lower = if (seam.onLowerPage) file else seam.neighbor
+        val identity = "seam1|${fileIdentity(upper)}|${fileIdentity(lower)}"
+        PipelineBitmapDecoder.openCropSource(upper)?.use { top ->
+            PipelineBitmapDecoder.openCropSource(lower)?.use { bottom ->
+                val strip = StitchedBitmapCropSource(top, bottom)
+                val geometry = SeamTypesetGeometry(top.width, top.height, strip.height, bottom.width, bottom.height, seam.onLowerPage)
+                val target = geometry.stripRegion(region)
+                val patch = load(identity, strip.width, strip.height, target) { strip.decodeRegion(it, 1024) } ?: return null
+                return Patch(patch.bitmap, geometry.pageBounds(patch.bounds), patch.ink)
+            }
+        }
+        return null
+    }
+
+    private fun cacheFile(identity: String, extension: String): File {
+        val digest = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray())
+        val name = android.util.Base64.encodeToString(digest,
+            android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+        return File(directory, "$name.$extension")
+    }
+
+    private suspend fun load(identity: String, width: Int, height: Int, region: TypesetRegion,
+                             decode: suspend (RectF) -> Bitmap?): Patch? {
+        val bounds = RectF(region.bounds)
+        if (!bounds.intersect(0f, 0f, 1f, 1f)) return null
+        val contour = region.bubbleContour
+        val pixels = RectF(floor(bounds.left * width), floor(bounds.top * height),
+            ceil(bounds.right * width), ceil(bounds.bottom * height))
         // Tight free-text boxes often end on a stroke. Read a rim of intact artwork for inpainting.
         val margin = (minOf(pixels.width(), pixels.height()) * 0.2f).roundToInt().coerceIn(8, 48).toFloat()
         val contextPixels = RectF(pixels).apply {
             inset(-margin, -margin)
-            intersect(0f, 0f, size.width.toFloat(), size.height.toFloat())
+            intersect(0f, 0f, width.toFloat(), height.toFloat())
         }
-        val destination = region(contextPixels, size.width, size.height)
-        val identity = listOf(file.absolutePath, file.length(), file.lastModified(),
-            pixels.left, pixels.top, pixels.right, pixels.bottom).joinToString("|")
-        val digest = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray())
-        val name = android.util.Base64.encodeToString(digest,
-            android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
-        val cached = File(directory, "$name.patch")
-        if (cached.isFile && cached.length() > 8) {
-            DataInputStream(cached.inputStream().buffered()).use { input ->
-                val ink = TypesetInk(input.readInt(), input.readInt())
-                BitmapFactory.decodeStream(input)?.let { return Patch(it, destination, ink) }
-            }
-        }
-        val crop = requireNotNull(PipelineBitmapDecoder.openCropSource(file)).use { source ->
-            requireNotNull(source.decodeRegion(contextPixels, maxEdge = 1024))
-        }
+        val destination = region(contextPixels, width, height)
+        val cached = cacheFile(listOf("ink3", identity, pixels.left, pixels.top, pixels.right, pixels.bottom, contour)
+            .joinToString("|"), "patch")
+        readCache(cached, destination)?.let { return it }
+        val crop = requireNotNull(decode(contextPixels))
         val patch = try {
             fun x(value: Float) = (value - contextPixels.left) * crop.width / contextPixels.width()
             fun y(value: Float) = (value - contextPixels.top) * crop.height / contextPixels.height()
@@ -76,31 +101,60 @@ internal class TypesetOverlays(private val context: Context) {
                 ceil(x(pixels.right)).toInt(), ceil(y(pixels.bottom)).toInt()).apply {
                 intersect(0, 0, crop.width, crop.height)
             }
-            val bitmap = context.appContainer.localModelMemoryManager.acquire("Typesetting").use { repair(crop, target) }
-            val ink = typesetInk(crop, bitmap)
-            Patch(bitmap, destination, ink)
+            val polygon = contour.mapIndexed { i, point ->
+                if (i % 2 == 0) x(point * width) else y(point * height)
+            }
+            plainWhiteBubbleOverlay(crop, polygon, destination)
+                ?: context.appContainer.localModelMemoryManager.acquire("Typesetting").use {
+                    repair(crop, target, polygon, destination)
+                }
         } finally {
             crop.recycle()
-        }
-        directory.mkdirs()
-        val temp = File.createTempFile(name, ".tmp", directory)
-        try {
-            DataOutputStream(temp.outputStream().buffered()).use { output ->
-                output.writeInt(patch.ink.fill)
-                output.writeInt(patch.ink.outline)
-                check(patch.bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+        } ?: return null
+        writeCache(cached) { output ->
+            output.writeBoolean(patch.ink != null)
+            patch.ink?.let { ink ->
+                output.writeInt(ink.fill)
+                output.writeInt(ink.outline)
             }
-            check(temp.renameTo(cached))
-        } finally {
-            temp.delete()
+            output.writeBoolean(patch.bitmap != null)
+            patch.bitmap?.let { check(it.compress(Bitmap.CompressFormat.PNG, 100, output)) }
         }
         return patch
     }
 
+    private fun readCache(cached: File, bounds: RectF): Patch? {
+        if (!cached.isFile) return null
+        return try {
+            DataInputStream(cached.inputStream().buffered()).use { input ->
+                val ink = if (input.readBoolean()) TypesetInk(input.readInt(), input.readInt()) else null
+                if (input.readBoolean()) {
+                    BitmapFactory.decodeStream(input)?.let { Patch(it, bounds, ink) }
+                } else {
+                    Patch(null, bounds, ink)
+                }
+            }
+        } catch (_: IOException) {
+            // Cache eviction or a truncated header can race a read. Rebuild from the source image.
+            null
+        }
+    }
+
+    private fun writeCache(cached: File, write: (DataOutputStream) -> Unit) {
+        directory.mkdirs()
+        val temp = File.createTempFile(cached.name, ".tmp", directory)
+        try {
+            DataOutputStream(temp.outputStream().buffered()).use(write)
+            check(temp.renameTo(cached))
+        } finally {
+            temp.delete()
+        }
+    }
+
     @Synchronized
-    private fun repair(crop: Bitmap, target: Rect): Bitmap {
+    private fun repair(crop: Bitmap, target: Rect, polygon: List<Float>, bounds: RectF): Patch? {
         val session = model ?: ComicTextMask(context).also { model = it }
-        return session.repair(crop, target)
+        return session.repair(crop, target, polygon, bounds)
     }
 
     @Synchronized
@@ -110,6 +164,16 @@ internal class TypesetOverlays(private val context: Context) {
     }
 
     companion object {
+        const val CACHE_VERSION = 9
+        const val CACHE_DIRECTORY = "typeset_v$CACHE_VERSION"
+
+        fun clearObsoleteCaches(cacheRoot: File) {
+            for (version in 1 until CACHE_VERSION) {
+                val directory = File(cacheRoot, "typeset_v$version")
+                if (directory.isDirectory) directory.deleteRecursively()
+            }
+        }
+
         fun region(rect: RectF, width: Int, height: Int, dx: Float = 0f, dy: Float = 0f) =
             RectF((rect.left + dx) / width, (rect.top + dy) / height,
                 (rect.right + dx) / width, (rect.bottom + dy) / height)

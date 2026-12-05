@@ -126,14 +126,15 @@ class LibraryFragment : Fragment() {
         val locale = resources.configuration.locales[0]
         val language = locale.language.lowercase()
 
-        // Determine tutorial language based on UI language
-        val tutorialFile = when {
-            language == "zh" -> "简中教程.md"
-            else -> "English Tutorial.md" // Default to English for all non-Chinese languages
+        val tutorialFile = when (language) {
+            "zh" -> "简中教程.md"
+            "ru" -> "Tutorial_RU.md"
+            "pt" -> "Tutorial_PT_BR.md"
+            else -> "Tutorial_EN.md"
         }
 
         return Pair(
-            "https://github.com/jedzqer/manga-translator/blob/main/Tutorial/$tutorialFile",
+            "https://github.com/jedzqer/manga-translator-android/blob/main/Tutorial/$tutorialFile",
             "https://gitee.com/jedzqer/manga-translator/blob/main/Tutorial/$tutorialFile"
         )
     }

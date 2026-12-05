@@ -21,7 +21,7 @@ import androidx.core.graphics.withClip
 import androidx.core.graphics.withTranslation
 import com.manga.translate.di.appContainer
 import com.manga.translate.rendering.drawTypesetOutline
-import com.manga.translate.rendering.TypesetOverlays
+import com.manga.translate.rendering.TypesetRegion
 import com.manga.translate.model.BubbleSource
 import com.manga.translate.model.BubbleTranslation
 import com.manga.translate.model.TranslationResult
@@ -139,8 +139,18 @@ class FloatingTranslationView @JvmOverloads constructor(
     private var lastX = 0f
     private var lastY = 0f
     private val typesetOverlays = ReaderTypesetOverlays<BubbleIdentity>(context, ::requestFullRedraw)
+    private data class TypesetDrawRegion(
+        val bubble: BubbleTranslation,
+        val offset: Pair<Float, Float>,
+        val region: TypesetRegion
+    )
+    private var typesetRegions: Map<BubbleIdentity, TypesetDrawRegion>? = null
     private var typesetting = false
     private var dragging = false
+        set(value) {
+            if (field && !value) typesetRegions = null
+            field = value
+        }
     private var activeId: BubbleIdentity? = null
     private var layoutMode = BubbleLayoutMode.AUTO
     private var contentZoomScale = 1f
@@ -267,10 +277,16 @@ class FloatingTranslationView @JvmOverloads constructor(
         imageWidth = result?.width ?: 0
         imageHeight = result?.height ?: 0
         currentImageName = result?.imageName
+        typesetRegions = null
         if (samePageGeometry) {
             val currentBubbles = bubbles.associateBy(::bubbleIdentity)
             val validIdentities = currentBubbles.keys
-            pathCache.keys.retainAll(validIdentities)
+            pathCache.keys.removeAll { identity ->
+                val previous = previousBubbles[identity]
+                val current = currentBubbles[identity]
+                previous == null || current == null ||
+                    !previous.maskContour.contentEquals(current.maskContour)
+            }
             val reusableColorIdentities = validIdentities.filterTo(hashSetOf()) { identity ->
                 val previous = previousBubbles[identity]
                 val current = currentBubbles[identity]
@@ -293,6 +309,7 @@ class FloatingTranslationView @JvmOverloads constructor(
     fun setCurrentImageName(imageName: String?) {
         if (currentImageName == imageName) return
         currentImageName = imageName
+        typesetRegions = null
         bubbleColorCache.clear()
         pathCache.clear()
         cancelBubbleColorJobs()
@@ -306,11 +323,17 @@ class FloatingTranslationView @JvmOverloads constructor(
         requestFullRedraw()
     }
 
-    fun setSourceImageFile(imageFile: java.io.File?) {
+    private var previousSourceFile: java.io.File? = null
+    private var nextSourceFile: java.io.File? = null
+
+    fun setSourceImageFile(imageFile: java.io.File?, previous: java.io.File? = null, next: java.io.File? = null) {
         val enabled = imageFile?.parentFile?.let { context.appContainer.libraryPreferencesGateway.isTypesettingEnabled(it) } == true
-        if (sourceImageFile?.absolutePath == imageFile?.absolutePath && typesetting == enabled) return
+        if (sourceImageFile == imageFile && typesetting == enabled && previousSourceFile == previous && nextSourceFile == next) return
+        previousSourceFile = previous
+        nextSourceFile = next
         typesetting = enabled
         sourceImageFile = imageFile
+        typesetRegions = null
         bubbleColorCache.clear()
         cancelBubbleColorJobs()
         requestFullRedraw()
@@ -334,6 +357,7 @@ class FloatingTranslationView @JvmOverloads constructor(
         if (offsets == nextOffsets) return
         offsets.clear()
         offsets.putAll(nextOffsets)
+        typesetRegions = null
         pathCache.clear()
         requestFullRedraw()
     }
@@ -418,6 +442,7 @@ class FloatingTranslationView @JvmOverloads constructor(
         }
         cachedTypefaceSignature = nextTypefaceSignature
         if (settingsChanged) {
+            typesetRegions = null
             bubbleColorCache.clear()
         }
         applyTypefaceSettings()
@@ -1089,18 +1114,41 @@ class FloatingTranslationView @JvmOverloads constructor(
         return null
     }
 
+    private fun typesetRegions(): Map<BubbleIdentity, TypesetDrawRegion> {
+        typesetRegions?.let { return it }
+        val regions = buildMap {
+            for (bubble in bubbles) {
+                val key = bubbleIdentity(bubble)
+                val offset = offsets[key] ?: (0f to 0f)
+                val region = TypesetRegion.from(bubble, imageWidth, imageHeight, bubbleRenderSettings,
+                    offset.first, offset.second, previousSourceFile, nextSourceFile) ?: continue
+                put(key, TypesetDrawRegion(bubble, offset, region))
+            }
+        }
+        typesetRegions = regions
+        typesetOverlays.retain(regions.keys)
+        return regions
+    }
+
+    private fun previewsTypesetGeometry(key: BubbleIdentity): Boolean =
+        (dragging && key == activeId) || (resizeDragActive && key == resizeDragId)
+
     private fun drawTypesetOverlays(canvas: Canvas, file: java.io.File) {
-        for (bubble in bubbles) {
-            if (!bubble.source.supportsTypesetting || !bubble.hasDisplayText()) continue
-            val key = bubbleIdentity(bubble)
-            if ((dragging && key == activeId) || (resizeDragActive && key == resizeDragId)) continue
-            updateBubbleRect(bubbleRect, bubble)
-            if (!RectF.intersects(bubbleRect, pageClipRect())) continue
-            val offset = offsets[key] ?: (0f to 0f)
-            val region = TypesetOverlays.region(bubble.rect, imageWidth, imageHeight, offset.first, offset.second)
-            val path = if (bubble.maskContour != null) resolveBubblePath(bubble, offset, 0)?.displayPath else null
-            val draw = { typesetOverlays.draw(canvas, displayRect, key, region, file, viewScope, deferTypesetting) }
-            if (path == null) draw() else canvas.withClip(path) { draw() }
+        val clip = pageClipRect()
+        for ((key, drawRegion) in typesetRegions()) {
+            if (previewsTypesetGeometry(key)) continue
+            val (bubble, offset, region) = drawRegion
+            val bounds = region.bounds
+            bubbleRect.set(displayRect.left + bounds.left * displayRect.width(),
+                displayRect.top + bounds.top * displayRect.height(),
+                displayRect.left + bounds.right * displayRect.width(),
+                displayRect.top + bounds.bottom * displayRect.height())
+            if (!RectF.intersects(bubbleRect, clip)) continue
+            val patch = typesetOverlays.resolve(key, region, file, viewScope, deferTypesetting) ?: continue
+            if (patch.bitmap == null) continue
+            val path = if (bubble.maskContour != null) resolveBubblePath(bubble, offset, resolveBubbleShrinkPercent(bubble))?.displayPath else null
+            if (path == null) patch.draw(canvas, displayRect)
+            else canvas.withClip(path) { patch.draw(this, displayRect) }
         }
     }
 
@@ -1112,7 +1160,7 @@ class FloatingTranslationView @JvmOverloads constructor(
         for ((index, bubble) in bubbles.withIndex()) {
             if (!bubble.hasDisplayText()) continue
             val offset = offsets[bubbleIdentity(bubble)] ?: (0f to 0f)
-            val shrink = if (typesetting && bubble.source.supportsTypesetting) 0 else resolveBubbleShrinkPercent(bubble)
+            val shrink = resolveBubbleShrinkPercent(bubble)
             val geometry = resolveBubblePath(bubble, offset, shrink) ?: continue
             val moved = RectF(bubble.rect).apply { offset(offset.first, offset.second) }
             plan.add(index, geometry.textRect, bubble.text, textFill(bubble),
@@ -1129,16 +1177,20 @@ class FloatingTranslationView @JvmOverloads constructor(
         avoidance: BubbleTextAvoidance?,
         index: Int
     ) {
-        val offset = offsets[bubbleIdentity(bubble)] ?: 0f to 0f
-        val typeset = typesetting && bubble.source.supportsTypesetting
-        val shrinkPercent = if (typeset) 0 else resolveBubbleShrinkPercent(bubble)
+        val key = bubbleIdentity(bubble)
+        val offset = offsets[key] ?: (0f to 0f)
+        val currentRegion = if (typesetting && !previewsTypesetGeometry(key)) typesetRegions?.get(key)?.region else null
+        val patch = currentRegion?.let { typesetOverlays.patch(key, it) }
+        val ink = patch?.ink
+        val typeset = patch?.bitmap != null
+        val shrinkPercent = resolveBubbleShrinkPercent(bubble)
         val opacityAlpha = resolveBubbleOpacityAlpha(bubble)
         val geometry = resolveBubblePath(bubble, offset, shrinkPercent) ?: return
         val drawPath = geometry.displayPath
         if (bubbleBounds.width() <= 0f || bubbleBounds.height() <= 0f) return
         val pageClip = pageClipRect()
         if (!RectF.intersects(bubbleBounds, pageClip)) return
-        resolveBubbleFillColor(bubble, offset, opacityAlpha)
+        resolveBubbleFillColor(bubble, offset, opacityAlpha, ink?.fill)
         val startFromTop = BubbleTextPlacement.spillsAcrossPage(
             RectF(
                 bubble.rect.left + offset.first,
@@ -1149,7 +1201,7 @@ class FloatingTranslationView @JvmOverloads constructor(
             imageHeight
         )
         var repairPatch: FreeTextInpaint.Patch? = null
-        val adaptTextBackground = !typeset && bubble.source.isFreeBubble && bubbleRenderSettings.autoAdaptFreeBubbleColor
+        val adaptTextBackground = !typeset && ink == null && bubble.source.isFreeBubble && bubbleRenderSettings.autoAdaptFreeBubbleColor
         if (adaptTextBackground) {
             if (opacityAlpha > 0) {
                 resolveRepairPatch(bubble, offset)?.let { patch ->
@@ -1167,12 +1219,12 @@ class FloatingTranslationView @JvmOverloads constructor(
         val textRect = avoidance?.rect(index, geometry.textRect) ?: geometry.textRect
         if (textRect.width() <= 0f || textRect.height() <= 0f) return
         drawClippedContent(canvas, pageClip) {
-            if (typeset) clipPath(drawPath)
+            if (typeset || ink != null) clipPath(drawPath)
             val textFillPercent = textFill(bubble)
             geometry.drawInLayoutCoordinates(this) {
                 drawTextInRect(this, bubble.text, textRect, textFillPercent, startFromTop,
                     repairPatch, if (adaptTextBackground) opacityAlpha else 0, geometry.layoutPage,
-                    if (typeset) typesetOverlays.ink(bubbleIdentity(bubble))?.outline ?: Color.TRANSPARENT else Color.TRANSPARENT)
+                    ink?.outline ?: Color.TRANSPARENT)
             }
         }
     }
@@ -1319,12 +1371,13 @@ class FloatingTranslationView @JvmOverloads constructor(
     private fun resolveBubbleFillColor(
         bubble: BubbleTranslation,
         offset: Pair<Float, Float>,
-        opacityAlpha: Int
+        opacityAlpha: Int,
+        inkFill: Int?
     ) {
-        if (typesetting && bubble.source.supportsTypesetting) {
+        if (inkFill != null) {
             fillPaint.color = Color.WHITE
             fillPaint.alpha = opacityAlpha
-            textPaint.color = typesetOverlays.ink(bubbleIdentity(bubble))?.fill ?: DEFAULT_TEXT_COLOR
+            textPaint.color = inkFill
             return
         }
         val useAutoAdaptColor = if (bubble.source.isFreeBubble) {

@@ -1,3 +1,5 @@
+[中文](./简中教程.md) | English | [Português (Brasil)](./Tutorial_PT_BR.md) | [Русский](./Tutorial_RU.md)
+
 # User Guide
 
 > This guide is maintained for the latest version of the app. Earlier versions may have different screens or features.
@@ -54,9 +56,11 @@ For your first run, turn off **Full-text fast translation** and **Vision-languag
 
 > The app automatically switches works that resemble webtoons to **Webtoon Scroll**. Change this in the folder's reading settings when necessary.
 
-In **Reading Settings**, **Bubble Layout** selects horizontal or vertical text. The choice is saved per folder (and shared by chapters in a collection) and applies to both reading and exported images. Floating-window text direction is selected separately when floating translation starts.
+For Simplified or Traditional Chinese translations, **Reading Settings → Bubble Layout** lets you choose automatic layout or prefer horizontal or vertical text. Other target languages use automatic layout. The choice is saved per folder (and shared by chapters in a collection) and applies to both reading and exported images. Floating-window text direction is selected separately when floating translation starts.
 
 ### 4. Read and adjust bubbles
+
+After translating, open the manga or chapter folder in the library and tap **Typeset folder**. For translated text outside bubbles and bubbles with detected outlines, the app matches the original text color and restores the background behind the lettering where needed. The result appears in the reader and in exports. Tap **Turn off typesetting** to return to the usual display.
 
 **Normal bubbles** are detected speech-bubble regions in the manga; translations are laid out inside their outlines. **Free-text bubbles** are translation boxes for standalone text outside speech bubbles, such as narration or signs; their layout starts from the detected text region. Manually added boxes follow the normal-bubble sizing rules.
 
@@ -91,7 +95,7 @@ In **Reading Settings**, **Bubble Layout** selects horizontal or vertical text. 
 - **Highest quality**: usually enable full-text fast translation, turn off local OCR, and use a capable API OCR model together with a strong translation model. This improves OCR accuracy and glossary consistency, but increases requests and cost.
 - **Theoretical fastest**: enable vision-language full-page translation and use a fast, highly concurrent vision model. Actual speed depends on the API provider and network conditions, and image costs are usually higher.
 
-Full-text fast translation extracts and accumulates glossary terms in each processing window and generates a plot synopsis of up to 6,000 characters for later windows. The synopsis is saved in the folder separately for each target language, then loaded and updated when translation continues. It does not change saved translations.If the model refuses to perform a translation, please disable this option.
+Full-text fast translation extracts and accumulates glossary terms in each processing window and generates a plot synopsis of up to 6,000 characters for later windows. The synopsis is saved in the folder separately for each target language, then loaded and updated when translation continues. It does not change saved translations. If the model refuses to perform a translation, please disable this option.
 
 #### OCR supplementation: requests and billing
 
@@ -195,7 +199,7 @@ To adjust floating translation text size, open Settings → **Floating Bubble Se
 
 Open **Model context settings** in Settings to enter the current model’s maximum input, maximum output, and total context in tokens. These limits are saved separately for each provider, API URL, API format, and model, so switching providers or models loads the corresponding configuration.
 
-If you do not know the model’s specifications, leave the fields blank. The app displays and uses conservative defaults: **262,144 input tokens**, **65,536 output tokens**, and **262,144 total context tokens**. These defaults are not a guarantee of your provider’s deployed model capabilities. Enter the actual limits if your local deployment or provider supports less. Input and output are independent maxima; prompts, source text, reserved output, and a safety margin must also fit within the total context.
+Leave a field blank if its limit is unknown. The service enforces its actual limits. Enter any known limits so the app can size batches before sending them. Input and output are independent maxima; prompts, source text, reserved output, and a safety margin must also fit within the total context.
 
 These capability limits are separate from the per-request output limit in **LLM parameters**. The text request budget checks the complete input, including prompts and glossary terms, together with reserved output, and splits batches only at page boundaries. If a whole page or the fixed prompt cannot fit, try fewer merged pages, a shorter prompt, or a model with a larger context. Model context settings do not change saved translations or automatically retranslate pages.
 

@@ -9,6 +9,10 @@ import com.manga.translate.model.ThemeMode
 import com.manga.translate.platform.AppLogger
 import com.manga.translate.storage.TranslationTaskPersistence
 import com.manga.translate.theming.ThemePaletteRuntime
+import com.manga.translate.rendering.TypesetOverlays
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicInteger
 
 class MangaTranslateApp : Application() {
@@ -41,6 +45,10 @@ class MangaTranslateApp : Application() {
             override fun onActivityDestroyed(activity: Activity) = Unit
         })
         syncAppLocales()
+        CoroutineScope(Dispatchers.IO).launch {
+            appContainer.libraryPreferencesGateway.clearObsoleteTypesettingFlags()
+            TypesetOverlays.clearObsoleteCaches(cacheDir)
+        }
         val settingsStore = appContainer.settingsStore
         val themeMode = settingsStore.loadThemeMode()
         if (themeMode == ThemeMode.CUSTOM) {

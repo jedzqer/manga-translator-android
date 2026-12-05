@@ -10,6 +10,7 @@ import androidx.documentfile.provider.DocumentFile
 import com.manga.translate.model.FolderReadingMode
 import com.manga.translate.model.FolderStatus
 import com.manga.translate.model.TranslationLanguage
+import com.manga.translate.rendering.TypesetOverlays
 import com.manga.translate.platform.AppLogger
 import java.io.File
 
@@ -18,6 +19,13 @@ internal class LibraryPreferencesGateway(
     private val prefs: SharedPreferences,
     private val repository: LibraryRepository
 ) {
+    fun clearObsoleteTypesettingFlags() {
+        val obsolete = prefs.all.keys.filter {
+            it.startsWith(legacyTypesetPrefix) && !it.startsWith(typesetPrefix)
+        }
+        if (obsolete.isNotEmpty()) prefs.edit { obsolete.forEach(::remove) }
+    }
+
     fun isTypesettingEnabled(folder: File) = prefs.getBoolean(typesetPrefix + folder.absolutePath, false)
 
     fun setTypesettingEnabled(folder: File, enabled: Boolean) {
@@ -446,7 +454,8 @@ internal class LibraryPreferencesGateway(
         private const val exportTreeKey = "export_tree_uri"
         private const val librarySortFieldKey = "library_sort_field"
         private const val librarySortAscendingKey = "library_sort_ascending"
-        private const val typesetPrefix = "folder_typeset_"
+        private const val legacyTypesetPrefix = "folder_typeset_"
+        private const val typesetPrefix = "${legacyTypesetPrefix}v${TypesetOverlays.CACHE_VERSION}_"
         private const val fullTranslateKeyPrefix = "full_translate_enabled_"
         private const val glossaryProcessingKeyPrefix = "glossary_processing_enabled_"
         private const val translationStyleKeyPrefix = "translation_style_"
