@@ -35,16 +35,32 @@ The app requires your own API from an AI provider. If you do not have one yet, s
 
 > The app UI language determines the target language. Simplified Chinese, Traditional Chinese, English, Brazilian Portuguese, and Russian UIs translate into their respective languages.
 
-Open **AI configuration** in Settings and tap the provider button.
+Open **AI configuration** in Settings. The setup has three layers — provider, models, roles — so complete them in order.
+
+**1. Save a provider.** Tap the provider button in the first row (it reads **Add API provider** when nothing is saved yet) and fill in:
 
 1. **API Format**: choose **OpenAI compatible**, **OpenAI Responses**, or **Gemini**, according to your provider’s interface.
 2. **API URL**: enter the provider's base URL. The app appends `/chat/completions` for **OpenAI compatible** and `/responses` for **OpenAI Responses** when needed. Complete endpoints are kept as entered. Both OpenAI formats append `/models` when fetching the model list; include `/v1` in the base URL if your provider requires it.
 3. **API Key**: paste the key generated in the provider dashboard. Keep it private.
-4. **Model name**: enter the exact model ID shown by the provider, or select one with **Get Model List** when available.
+4. **API timeout / API maximum retries**: defaults are 300 seconds and 3 attempts; usually leave them unchanged.
 
-After saving the provider, enter a model ID or fetch its model list. Review the vision, reasoning and context capabilities from Models.dev, then save the model. Tap its note to edit those capabilities. Open **Choose translation models** to select a main model, its active reasoning effort and an optional vision-language model.
+After saving, the button shows the provider's domain. Use the **▾** button to switch between saved providers or choose **Add API provider** to save another one. Several providers, or several keys for the same service, can coexist. Changing a provider's URL or API format requires confirming its models' capabilities again.
 
-> Troubleshooting: if **Get Model List** fails, check the API URL, format, key, account access, and network. An authentication error usually means the key is invalid, revoked, or pasted with extra spaces; a model-not-found error means the model ID is mistyped or unavailable to your account. Resolve rate-limit, billing, or quota errors in the provider dashboard; reducing concurrency can help avoid repeated rate limits.
+**2. Add models.** Enter the exact model ID in the second row and tap **Add**, or tap **Fetch Model List** and pick one from the returned list. The app queries Models.dev and pre-fills vision, reasoning and context capabilities; if nothing is found, it shows "Model information unavailable. Set the capabilities manually."
+
+Each model row shows two icons: **Image input** and **Reasoning support**. Bright means supported, dimmed means unsupported, and "?" means unknown. Tap a model to edit these capabilities, select its **Supported reasoning levels**, and open **Model context settings** and **AI Parameter Settings**.
+
+**3. Assign roles.** Tap **Choose translation models**:
+
+- **Main translation model**: the model used for text translation.
+- **Visual translation model**: the model used for direct VL translation. Only models marked as vision-capable are listed; the default is **Use main translation model**.
+- Reasoning models also show **Thinking mode** (**Use model default**, **Enable thinking** or **Disable thinking**), **Reasoning level** or **Thinking length**, and **AI Parameter Settings**. Leave them at their defaults if unsure.
+
+**4. Choose an OCR model when needed.** With local OCR off or AI OCR supplementation on, open **OCR settings** → **Choose OCR model** and select a saved vision model. If the list is empty, the dialog offers to open **AI configuration**. OCR requests use the selected model provider's URL, key, timeout and retry settings.
+
+> The most common stumbling block is step 3: adding a model is not enough — you must select the main translation model under **Choose translation models** before translation uses it.
+
+> Troubleshooting: if **Fetch Model List** fails, check the API URL, format, key, account access, and network. An authentication error usually means the key is invalid, revoked, or pasted with extra spaces; a model-not-found error means the model ID is mistyped or unavailable to your account. Resolve rate-limit, billing, or quota errors in the provider dashboard; reducing concurrency can help avoid repeated rate limits.
 
 ### 3. Translate
 
@@ -196,11 +212,11 @@ To adjust floating translation text size, open Settings → **Floating Bubble Se
 
 ### Model context and text request budgets
 
-In **AI configuration**, tap a model and open its context settings to enter the current model’s maximum input, maximum output, and total context in tokens. These limits are saved separately for each provider, API URL, API format, and model, so switching providers or models loads the corresponding configuration.
+In **AI configuration**, tap a model in the model list and open **Model context settings** to enter that model’s maximum input, maximum output, and total context in tokens. The limits belong to the model entry, so identically named models under different providers are configured independently; switching models loads the matching entry.
 
 Leave a field blank if its limit is unknown. The service enforces its actual limits. Enter any known limits so the app can size batches before sending them. Input and output are independent maxima; prompts, source text, reserved output, and a safety margin must also fit within the total context.
 
-These capability limits are separate from the per-request output limit in **LLM parameters**. The text request budget checks the complete input, including prompts and glossary terms, together with reserved output, and splits batches only at page boundaries. If a whole page or the fixed prompt cannot fit, try fewer merged pages, a shorter prompt, or a model with a larger context. Model context settings do not change saved translations or automatically retranslate pages.
+These capability limits are separate from the per-request output limit in **AI Parameter Settings**. The text request budget checks the complete input, including prompts and glossary terms, together with reserved output, and splits batches only at page boundaries. If a whole page or the fixed prompt cannot fit, try fewer merged pages, a shorter prompt, or a model with a larger context. Model context settings do not change saved translations or automatically retranslate pages.
 
 ### Custom request parameters
 

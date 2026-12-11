@@ -13,7 +13,7 @@ O aplicativo detecta balões e textos soltos na arte, reconhece as falas e inser
 
 ## Primeiros passos
 
-1. Instale o APK. Nas configurações, informe o formato da API, a URL do serviço, a chave e o identificador do modelo. O aplicativo aceita Chat compatível com OpenAI, OpenAI Responses e Gemini.
+1. Instale o APK. Nas configurações, abra **Configuração de IA**: salve um provedor com formato, URL e chave e adicione o identificador do modelo. Em **Escolher modelos de tradução**, selecione o modelo principal. O aplicativo aceita Chat compatível com OpenAI, OpenAI Responses e Gemini.
 2. Selecione português do Brasil como idioma da interface para traduzir para o português. Na biblioteca, importe uma pasta de imagens ou arquivos CBZ, ZIP ou PDF. Escolha o idioma de origem nas opções da pasta.
 3. Toque em **Traduzir**. Depois do processamento, abra o capítulo no leitor. Para combinar a cor das letras com a arte, toque em **Aplicar letreiramento** na pasta do capítulo. O resultado também aparece na exportação.
 

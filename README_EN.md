@@ -23,7 +23,7 @@ Requires Android 7.0 (API 24) or later.
 - **Layout and fonts**: horizontal or vertical text, custom fonts, bold text, bubble shapes, size, opacity and text fill ratios. Reader and floating overlays have separate bubble settings; reading and export share the reader settings.
 - **Automatically match the background** is on by default. In the reader and in exported images, it removes detected lettering from free-text regions and manually drawn boxes while preserving as much of the surrounding artwork as possible.
 - **Screen translation**: capture the screen and overlay translations, with manual selection, configurable floating-ball gestures, translucent touch-through mode or opaque mode.
-- **AI configuration**: OpenAI-compatible Chat, OpenAI Responses and Gemini formats; saved provider profiles, custom request parameters, prompts and translation styles. Folders and collections can override the global style.
+- **AI configuration**: OpenAI-compatible Chat, OpenAI Responses and Gemini formats; save multiple providers with a shared model catalog and assign separate main, visual and OCR models; custom request parameters, prompts and translation styles. Folders and collections can override the global style.
 - **Custom prompts**: edit 7 modes for the current interface language, import/export individual JSON files, or transfer all modes as a ZIP with Export prompt pack / Import prompt pack; exports include drafts and a valid pack is saved immediately on import. See the [custom prompts tutorial](Tutorial/Tutorial_EN.md#custom-prompts).
 - **Tasks and backups**: background progress and completion notifications, in-app logs and update checks; separately back up manga and translations or app configuration, including providers and custom fonts.
 
@@ -55,8 +55,8 @@ Set the source language per folder: Japanese, English, Korean, Simplified Chines
 
 ## Quick Start
 
-1. Install the APK and open **AI configuration** to save a provider URL, key and API format. Enter a model ID or fetch the provider’s list, review the capabilities from Models.dev and save. Pick the main model under **Choose translation models**.
-2. Choose recognition settings. Local OCR is ready to use; select a saved vision model for API OCR and supplementation. Direct VL can use a dedicated vision model or follow the main translation model.
+1. Install the APK and open Settings → **AI configuration**: save a provider URL, key and API format first, then enter a model ID or fetch the provider's list and add a model. Review the vision and reasoning capabilities from Models.dev (set them manually when no data is found). Finally, pick the main translation model under **Choose translation models**.
+2. Choose recognition settings. Local OCR is ready to use; select a saved vision model under **OCR settings** → **Choose OCR model** for API OCR and supplementation. Direct VL can use a dedicated vision model or follow the main translation model.
 3. Import images, folders or CBZ / ZIP / PDF files into the library. Check page order and choose the source language, reading mode and translation mode.
 4. Start folder or collection translation and follow task progress. Open the reader to adjust bubble positions, layout and fonts.
 5. For screen translation, grant overlay and screen-capture permissions, choose a language and start the floating ball. Use its actions to translate or clear the screen.
@@ -100,7 +100,7 @@ The manga library is stored in the app’s external private directory: `Android/
 
 Standard translation can disable glossary processing: existing terms remain available as context, but no new terms are added. OCR results merged across pages are kept only in memory.
 
-Export an app backup from Settings, choosing manga and translations (including library preferences and reading progress), app configuration (including API keys, provider profiles and custom fonts), or both. Export before uninstalling or moving devices, and keep backups containing keys private.
+Export an app backup from Settings, choosing manga and translations (including library preferences and reading progress), app configuration (including AI providers and models, API keys and custom fonts), or both. Export before uninstalling or moving devices, and keep backups containing keys private.
 
 ## Build from Source
 
