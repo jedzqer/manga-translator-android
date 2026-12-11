@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.Uri
 import com.manga.translate.platform.AppLogger
 import com.manga.translate.rendering.BubbleFontResolver
-import com.manga.translate.settings.AiProviderProfilesState
 import com.manga.translate.settings.SettingsStore
 import com.manga.translate.storage.AppBackupManager
 import java.io.File
@@ -13,7 +12,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Data-facing operations for the settings UI: log-file access, uploaded-font
- * file management and AI provider profile persistence.
+ * file management and application backups.
  *
  * Keeps file/Store access out of [SettingsFragment] and the dialog classes.
  * The context is supplied lazily through [contextProvider] so the controller
@@ -51,21 +50,4 @@ internal class SettingsDataController(
     suspend fun deleteUploadedFont(fileName: String): Boolean = withContext(Dispatchers.IO) {
         BubbleFontResolver.deleteUploadedFont(contextProvider(), fileName)
     }
-
-    // AI provider profiles --------------------------------------------------
-
-    fun loadAiProviderProfilesState(): AiProviderProfilesState =
-        settingsStore.loadAiProviderProfilesState()
-
-    fun saveCurrentAsAiProviderProfile(name: String): Boolean =
-        settingsStore.saveCurrentAsAiProviderProfile(name)
-
-    fun overwriteActiveAiProviderProfile(): Boolean =
-        settingsStore.overwriteActiveAiProviderProfile()
-
-    fun applyAiProviderProfile(name: String): Boolean =
-        settingsStore.applyAiProviderProfile(name)
-
-    fun deleteAiProviderProfile(name: String): Boolean =
-        settingsStore.deleteAiProviderProfile(name)
 }

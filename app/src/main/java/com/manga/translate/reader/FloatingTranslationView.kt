@@ -239,8 +239,12 @@ class FloatingTranslationView @JvmOverloads constructor(
     var onBubbleResized: ((Int, RectF) -> Unit)? = null
     var onResizeModeChanged: ((Int?) -> Unit)? = null
 
+    private var stopObservingTypesetting: (() -> Unit)? = null
+
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        stopObservingTypesetting?.invoke()
+        stopObservingTypesetting = null
         readingTapDetector.cancel()
         typefaceLoadJob?.cancel()
         viewJob.cancel()
@@ -254,6 +258,12 @@ class FloatingTranslationView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        if (!isInEditMode) {
+            stopObservingTypesetting = context.appContainer.libraryPreferencesGateway.observeTypesettingChanges { folder ->
+                if (sourceImageFile?.parentFile == folder) setSourceImageFile(sourceImageFile, previousSourceFile, nextSourceFile)
+            }
+            setSourceImageFile(sourceImageFile, previousSourceFile, nextSourceFile)
+        }
         if (viewJob.isCancelled) {
             viewJob = SupervisorJob()
             viewScope = CoroutineScope(Dispatchers.Main + viewJob)

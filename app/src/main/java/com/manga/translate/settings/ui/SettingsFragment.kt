@@ -16,7 +16,6 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
-import androidx.core.widget.doAfterTextChanged
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
@@ -26,17 +25,14 @@ import com.manga.translate.R
 import com.manga.translate.background.TranslationKeepAliveService
 import com.manga.translate.databinding.FragmentSettingsBinding
 import com.manga.translate.di.appContainer
-import com.manga.translate.model.ApiFormat
 import com.manga.translate.model.AppLanguage
 import com.manga.translate.model.LinkSource
 import com.manga.translate.model.ReadingDisplayMode
 import com.manga.translate.model.ReadingPageAnimationMode
 import com.manga.translate.model.ThemeMode
-import com.manga.translate.network.LlmRequestException
 import com.manga.translate.platform.AppLogger
 import com.manga.translate.rendering.BubbleFont
 import com.manga.translate.settings.CustomRequestParameter
-import com.manga.translate.settings.SettingsMainForm
 import com.manga.translate.settings.SettingsStore
 import com.manga.translate.settings.ui.dialogs.AboutDialog
 import com.manga.translate.settings.ui.dialogs.BackupOperationCancelHost
@@ -44,24 +40,19 @@ import com.manga.translate.settings.ui.dialogs.BackupProgressDialog
 import com.manga.translate.settings.ui.dialogs.BackupExportOptionsDialog
 import com.manga.translate.settings.ui.dialogs.BackupExportOptionsHost
 import com.manga.translate.storage.AppBackupManager
-import com.manga.translate.settings.ui.dialogs.ModelContextDialog
-import com.manga.translate.settings.ui.dialogs.AiProviderProfilesDialog
-import com.manga.translate.settings.ui.dialogs.ApiFormatDialog
 import com.manga.translate.settings.ui.dialogs.BubbleFontSettingsDialog
 import com.manga.translate.settings.ui.dialogs.CustomRequestParamsDialog
 import com.manga.translate.settings.ui.dialogs.FloatingBubbleRenderSettingsDialog
 import com.manga.translate.settings.ui.dialogs.FloatingTranslateSettingsDialog
 import com.manga.translate.settings.ui.dialogs.LanguageDialog
 import com.manga.translate.settings.ui.dialogs.LinkSourceDialog
-import com.manga.translate.settings.ui.dialogs.LlmParamsDialog
 import com.manga.translate.settings.ui.dialogs.LogsDialog
-import com.manga.translate.settings.ui.dialogs.ModelSelectionDialog
+import com.manga.translate.settings.ui.dialogs.AiModelDialogs
 import com.manga.translate.settings.ui.dialogs.NormalBubbleRenderSettingsDialog
 import com.manga.translate.settings.ui.dialogs.OcrSettingsDialog
 import com.manga.translate.settings.ui.dialogs.ReadingDisplayDialog
 import com.manga.translate.settings.ui.dialogs.ReadingPageAnimationDialog
 import com.manga.translate.settings.ui.dialogs.ThemeDialog
-import com.manga.translate.settings.ui.dialogs.ThinkingLengthDialog
 import com.manga.translate.settings.ui.dialogs.TranslationRequestSettingsDialog
 import com.manga.translate.settings.ui.dialogs.TranslationStyleDialog
 import com.manga.translate.settings.ui.dialogs.showSingleChoiceSettingDialog
@@ -125,7 +116,6 @@ class SettingsFragment : Fragment(), BackupOperationCancelHost, BackupExportOpti
     override fun onBackupExportOptionsSelected(options: AppBackupManager.ExportOptions) {
         if (!options.hasSelection) return
         pendingBackupOptions = options
-        persistSettings()
         createBackupLauncher.launch("manga-translator-backup.zip")
     }
 
@@ -137,9 +127,7 @@ class SettingsFragment : Fragment(), BackupOperationCancelHost, BackupExportOpti
     private val dataController by lazy(LazyThreadSafetyMode.NONE) {
         SettingsDataController({ requireContext() }, settingsStore)
     }
-    private val modelSelectionDialog by lazy(LazyThreadSafetyMode.NONE) {
-        ModelSelectionDialog(this)
-    }
+    private val modelDialogs get() = AiModelDialogs(this, settingsStore, appContainer.llmClient)
 
     private val numberFormatter by lazy {
         NumberFormat.getNumberInstance(Locale.getDefault()).apply {
@@ -317,7 +305,6 @@ class SettingsFragment : Fragment(), BackupOperationCancelHost, BackupExportOpti
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         reloadSettingsUiFromStore()
-        binding.apiUrlInput.doAfterTextChanged { updateLocalNetworkPermissionVisibility() }
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 settingsStore.settingsVersion.collect { updateLocalNetworkPermissionVisibility() }
@@ -344,27 +331,8 @@ class SettingsFragment : Fragment(), BackupOperationCancelHost, BackupExportOpti
                 "Model I/O logging ${if (isChecked) "enabled" else "disabled"}"
             )
         }
-        binding.thinkingModeButton.setOnClickListener {
-            showSingleChoiceSettingDialog(
-                context = requireContext(),
-                titleRes = R.string.thinking_mode_title,
-                options = listOf(null, true, false),
-                current = settingsStore.loadLlmParameters().enableThinking,
-                labelRes = ::thinkingModeLabel
-            ) { dialog, enabled ->
-                val current = settingsStore.loadLlmParameters()
-                settingsStore.saveLlmParameters(current.copy(enableThinking = enabled))
-                updateThinkingLengthButton()
-                dialog.dismiss()
-            }
-        }
-        binding.modelContextButton.setOnClickListener {
-            persistSettings()
-            ModelContextDialog(this, settingsStore).show()
-        }
-        binding.thinkingLengthButton.setOnClickListener {
-            showThinkingLengthDialog()
-        }
+        binding.aiCatalogButton.setOnClickListener { modelDialogs.showCatalog() }
+        binding.aiRolesButton.setOnClickListener { modelDialogs.showRoles() }
         binding.themeButton.setOnClickListener {
             showThemeDialog()
         }
@@ -380,25 +348,8 @@ class SettingsFragment : Fragment(), BackupOperationCancelHost, BackupExportOpti
         binding.linkSourceButton.setOnClickListener {
             showLinkSourceDialog()
         }
-        binding.apiFormatButton.setOnClickListener {
-            showApiFormatDialog()
-        }
-
-        binding.fetchModelsButton.setOnClickListener {
-            fetchModelList()
-        }
-
         binding.translationRequestSettingsButton.setOnClickListener {
             showTranslationRequestSettingsDialog()
-        }
-
-        binding.aiProviderProfilesButton.setOnClickListener {
-            persistSettings()
-            showAiProviderProfilesDialog()
-        }
-
-        binding.llmParamsButton.setOnClickListener {
-            showLlmParamsDialog()
         }
 
         binding.customRequestParamsButton.setOnClickListener {
@@ -467,63 +418,6 @@ class SettingsFragment : Fragment(), BackupOperationCancelHost, BackupExportOpti
         private const val BACKUP_LOCK_DIALOG_TAG = "backup_lock_dialog"
     }
 
-    override fun onPause() {
-        super.onPause()
-        if (_binding != null) {
-            persistSettings()
-        }
-    }
-
-    internal fun persistSettings() {
-        val url = binding.apiUrlInput.text?.toString()?.trim().orEmpty()
-        val key = binding.apiKeyInput.text?.toString()?.trim().orEmpty()
-        val model = binding.modelNameInput.text?.toString()?.trim().orEmpty()
-        val timeoutInput = binding.apiTimeoutInput.text?.toString()?.trim()
-        val timeoutSeconds = parseIntInput(timeoutInput) ?: settingsStore.loadApiTimeoutSeconds()
-        val retryCountInput = binding.apiRetryCountInput.text?.toString()?.trim()
-        val apiRetryCount = parseIntInput(retryCountInput) ?: settingsStore.loadApiRetryCount()
-        val persisted = settingsStore.persistMainSettings(
-            SettingsMainForm(
-                apiUrl = url,
-                apiKey = key,
-                modelName = model,
-                apiFormat = currentApiFormat(),
-                apiTimeoutSeconds = timeoutSeconds,
-                apiRetryCount = apiRetryCount,
-                maxConcurrency = settingsStore.loadMaxConcurrency()
-            )
-        )
-        val normalizedTimeoutText = formatNumber(persisted.apiTimeoutSeconds)
-        if (normalizedTimeoutText != timeoutInput) {
-            binding.apiTimeoutInput.setText(normalizedTimeoutText)
-        }
-        val normalizedRetryCountText = formatNumber(persisted.apiRetryCount)
-        if (normalizedRetryCountText != retryCountInput) {
-            binding.apiRetryCountInput.setText(normalizedRetryCountText)
-        }
-        AppLogger.log("Settings", "API settings saved")
-    }
-
-    internal fun currentApiFormat(): ApiFormat {
-        return binding.apiFormatButton.getTag(R.id.api_format_button) as? ApiFormat
-            ?: settingsStore.load().apiFormat
-    }
-
-    internal fun updateApiFormatButton(format: ApiFormat) {
-        binding.apiFormatButton.setTag(R.id.api_format_button, format)
-        updateLabeledButton(binding.apiFormatButton, R.string.api_format_format, format.labelRes)
-    }
-
-    internal fun updateApiSettingsNote(format: ApiFormat) {
-        binding.apiUrlHintText.setText(
-            when (format) {
-                ApiFormat.OPENAI_COMPATIBLE -> R.string.api_settings_note_openai
-                ApiFormat.OPENAI_RESPONSES -> R.string.api_settings_note_openai_responses
-                ApiFormat.GEMINI -> R.string.api_settings_note_gemini
-            }
-        )
-    }
-
     internal fun updateThemeButton(mode: ThemeMode) {
         updateLabeledButton(binding.themeButton, R.string.theme_setting_format, mode.labelRes)
     }
@@ -555,15 +449,6 @@ class SettingsFragment : Fragment(), BackupOperationCancelHost, BackupExportOpti
         )
     }
 
-    internal fun updateAiProviderProfilesButton() {
-        val state = settingsStore.loadAiProviderProfilesState()
-        binding.aiProviderProfilesButton.text = getString(
-            R.string.ai_provider_profiles_button_format,
-            state.activeProfileName ?: getString(R.string.ai_provider_profiles_none),
-            state.profiles.size
-        )
-    }
-
     internal fun updateTranslationRequestSettingsButton() {
         binding.translationRequestSettingsButton.text = getString(
             R.string.translation_request_settings_button_format,
@@ -573,32 +458,21 @@ class SettingsFragment : Fragment(), BackupOperationCancelHost, BackupExportOpti
     }
 
     private fun updateLocalNetworkPermissionVisibility() {
-        val usesHttp = binding.apiUrlInput.text.toString().trim().startsWith("http://", ignoreCase = true) ||
-            settingsStore.loadOcrApiSettings().apiUrl.trim().startsWith("http://", ignoreCase = true) ||
+        val usesHttp = settingsStore.aiCatalog.load().providers.any { it.url.startsWith("http://", true) } ||
             settingsStore.loadFloatingTranslateApiSettings().apiUrl.trim().startsWith("http://", ignoreCase = true)
         binding.localNetworkPermissionButton.visibility =
             if (Build.VERSION.SDK_INT >= 37 && usesHttp) View.VISIBLE else View.GONE
     }
 
     internal fun reloadSettingsUiFromStore() {
-        val settings = settingsStore.load()
-        binding.apiUrlInput.setText(settings.apiUrl)
-        binding.apiKeyInput.setText(settings.apiKey)
-        binding.modelNameInput.setText(settings.modelName)
-        updateApiFormatButton(settings.apiFormat)
-        updateApiSettingsNote(settings.apiFormat)
-        binding.apiTimeoutInput.setText(formatNumber(settingsStore.loadApiTimeoutSeconds()))
-        binding.apiRetryCountInput.setText(formatNumber(settingsStore.loadApiRetryCount()))
         updateTranslationRequestSettingsButton()
         binding.modelIoLoggingSwitch.isChecked = settingsStore.loadModelIoLogging()
-        updateThinkingLengthButton()
         updateLanguageButton(settingsStore.loadAppLanguage())
         updateThemeButton(settingsStore.loadThemeMode())
         updateReadingDisplayButton(settingsStore.loadReadingDisplayMode())
         updateReadingPageAnimationButton(settingsStore.loadReadingPageAnimationMode())
         updateLinkSourceButton(settingsStore.loadLinkSource())
         updateCustomRequestParamsButton(settingsStore.loadCustomRequestParameters())
-        updateAiProviderProfilesButton()
         updateBubbleFontSettingsButton()
         updateNormalBubbleRenderSettingsButton()
         updateFloatingBubbleRenderSettingsButton()
@@ -630,26 +504,6 @@ class SettingsFragment : Fragment(), BackupOperationCancelHost, BackupExportOpti
         )
     }
 
-    internal fun updateThinkingLengthButton() {
-        val params = settingsStore.loadLlmParameters()
-        updateLabeledButton(binding.thinkingModeButton, R.string.thinking_mode_format, thinkingModeLabel(params.enableThinking))
-        val enabled = params.enableThinking == true
-        binding.thinkingLengthButton.isEnabled = enabled
-        binding.thinkingLengthButton.alpha = if (enabled) 1f else 0.5f
-        updateLabeledButton(
-            binding.thinkingLengthButton,
-            R.string.thinking_length_format,
-            params.thinkingLength.labelRes
-        )
-    }
-
-    @StringRes
-    private fun thinkingModeLabel(enabled: Boolean?): Int = when (enabled) {
-        true -> R.string.llm_param_enable_thinking
-        false -> R.string.thinking_mode_disabled
-        null -> R.string.thinking_mode_model_default
-    }
-
     private fun updateLabeledButton(view: TextView, @StringRes formatRes: Int, @StringRes labelRes: Int) {
         view.text = getString(formatRes, getString(labelRes))
     }
@@ -664,7 +518,6 @@ class SettingsFragment : Fragment(), BackupOperationCancelHost, BackupExportOpti
 
     private fun showLanguageDialog() = LanguageDialog(this, settingsStore).show()
 
-    private fun showApiFormatDialog() = ApiFormatDialog(this).show()
 
     private fun showReadingDisplayDialog() = ReadingDisplayDialog(this, settingsStore).show()
 
@@ -681,13 +534,10 @@ class SettingsFragment : Fragment(), BackupOperationCancelHost, BackupExportOpti
     private fun showFloatingBubbleRenderSettingsDialog() =
         FloatingBubbleRenderSettingsDialog(this, settingsStore).show()
 
-    private fun showAiProviderProfilesDialog() = AiProviderProfilesDialog(this, dataController).show()
 
     private fun showAboutDialog() = AboutDialog(this, networkController).show()
 
-    private fun showThinkingLengthDialog() = ThinkingLengthDialog(this, settingsStore).show()
 
-    private fun showLlmParamsDialog() = LlmParamsDialog(this, settingsStore).show()
 
     private fun showCustomRequestParamsDialog() = CustomRequestParamsDialog(this, settingsStore).show()
 
@@ -701,36 +551,4 @@ class SettingsFragment : Fragment(), BackupOperationCancelHost, BackupExportOpti
     private fun showFloatingTranslateSettingsDialog() =
         FloatingTranslateSettingsDialog(this, settingsStore).show()
 
-    private fun fetchModelList() {
-        val apiUrl = binding.apiUrlInput.text?.toString()?.trim().orEmpty()
-        val apiKey = binding.apiKeyInput.text?.toString()?.trim().orEmpty()
-        val apiFormat = currentApiFormat()
-        if (apiUrl.isBlank()) {
-            Toast.makeText(requireContext(), R.string.api_url_required, Toast.LENGTH_SHORT).show()
-            return
-        }
-        binding.fetchModelsButton.isEnabled = false
-        val loadingDialog = AlertDialog.Builder(requireContext())
-            .setTitle(R.string.fetch_models_title)
-            .setMessage(R.string.fetch_models_loading)
-            .setCancelable(false)
-            .show()
-        viewLifecycleOwner.lifecycleScope.launch {
-            try {
-                val models = withContext(Dispatchers.IO) {
-                    networkController.fetchModelList(apiUrl, apiKey, apiFormat)
-                }
-                if (models.isEmpty()) {
-                    modelSelectionDialog.showFetchError("EMPTY_RESPONSE")
-                } else {
-                    modelSelectionDialog.showModelSelection(models)
-                }
-            } catch (e: LlmRequestException) {
-                modelSelectionDialog.showFetchError(e.errorCode, e.responseBody)
-            } finally {
-                loadingDialog.dismiss()
-                binding.fetchModelsButton.isEnabled = true
-            }
-        }
-    }
 }

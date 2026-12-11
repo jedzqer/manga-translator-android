@@ -27,6 +27,30 @@ class TranslationTaskHandoffTest {
     fun tearDown() = GlobalTaskProgressStore.reset()
 
     @Test
+    fun `service completes folder typesetting without a library view`() {
+        val context = CapturingContext()
+        val folder = java.io.File(context.cacheDir, "empty-typeset").apply { mkdirs() }
+        val descriptor = com.manga.translate.storage.TranslationTaskPersistence.forTypesetting(folder)
+        TranslationKeepAliveService.startTranslationTask(context, descriptor)
+        val controller = org.robolectric.Robolectric.buildService(TranslationKeepAliveService::class.java).create()
+        try {
+            controller.get().onStartCommand(requireNotNull(context.startedIntent), 0, 1)
+            val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10)
+            while (GlobalTaskProgressStore.state.value.running && System.nanoTime() < deadline) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                Thread.sleep(5)
+            }
+            val state = GlobalTaskProgressStore.state.value
+            assertFalse(state.running)
+            assertTrue(state.terminal)
+            assertEquals(context.getString(R.string.typeset_empty), state.detail)
+        } finally {
+            controller.destroy()
+            folder.delete()
+        }
+    }
+
+    @Test
     fun `ten thousand image paths never enter the service intent`() {
         for (fullTranslate in listOf(false, true)) {
             val descriptor = descriptor(fullTranslate)

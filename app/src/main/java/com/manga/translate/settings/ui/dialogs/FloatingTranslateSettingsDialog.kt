@@ -70,7 +70,10 @@ internal class FloatingTranslateSettingsDialog(
             fragment.formatNumber(currentSettings.aiApiConcurrencyLimit)
         )
         dialogBinding.floatingUseVlDirectTranslateSwitch.setOnCheckedChangeListener { _, isChecked ->
-            if (isChecked) {
+            if (isChecked && settingsStore.visualTranslationModel() == null) {
+                dialogBinding.floatingUseVlDirectTranslateSwitch.isChecked = false
+                Toast.makeText(fragment.requireContext(), R.string.ai_vl_disabled, Toast.LENGTH_LONG).show()
+            } else if (isChecked) {
                 Toast.makeText(
                     fragment.requireContext(),
                     R.string.floating_use_vl_direct_translate_warning,

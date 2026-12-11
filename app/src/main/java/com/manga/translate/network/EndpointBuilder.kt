@@ -2,7 +2,8 @@ package com.manga.translate.network
 
 import com.manga.translate.model.ApiFormat
 import com.manga.translate.settings.ApiSettings
-import java.net.URLEncoder
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /**
  * 端点/URL 解析：按 AGENTS.md 网络契约拼接各供应商端点。
@@ -52,26 +53,25 @@ internal object EndpointBuilder {
     }
 
     fun buildGeminiGenerateEndpoint(baseUrl: String, modelName: String, apiKey: String): String {
-        val trimmed = baseUrl.trimEnd('/')
-        val normalizedModel = normalizeGeminiModelName(modelName)
-        val baseEndpoint = when {
-            trimmed.contains(":generateContent") -> trimmed
-            trimmed.endsWith("/v1beta") || trimmed.endsWith("/v1") -> {
-                "$trimmed/$normalizedModel:generateContent"
-            }
-            else -> "$trimmed/v1beta/$normalizedModel:generateContent"
-        }
-        return appendApiKeyQuery(baseEndpoint, apiKey)
+        val model = modelName.trim().removePrefix("/").removePrefix("models/")
+        return geminiModelsUrl(baseUrl, apiKey).addPathSegment("$model:generateContent").build().toString()
     }
 
-    fun buildGeminiModelsEndpoint(baseUrl: String, apiKey: String): String {
-        val trimmed = baseUrl.trimEnd('/')
-        val baseEndpoint = when {
-            trimmed.endsWith("/models") -> trimmed
-            trimmed.endsWith("/v1beta") || trimmed.endsWith("/v1") -> "$trimmed/models"
-            else -> "$trimmed/v1beta/models"
+    fun buildGeminiModelsEndpoint(baseUrl: String, apiKey: String): String =
+        geminiModelsUrl(baseUrl, apiKey).build().toString()
+
+    private fun geminiModelsUrl(baseUrl: String, apiKey: String): HttpUrl.Builder {
+        val url = baseUrl.trim().toHttpUrl()
+        val path = url.encodedPath.trimEnd('/')
+        val modelsPath = when {
+            path.endsWith(":generateContent") && "/models/" in path -> path.substringBeforeLast("/models/") + "/models"
+            path.endsWith("/models") -> path
+            path.endsWith("/v1") || path.endsWith("/v1beta") -> "$path/models"
+            else -> "$path/v1beta/models"
         }
-        return appendApiKeyQuery(baseEndpoint, apiKey)
+        return url.newBuilder().encodedPath(modelsPath).apply {
+            if (apiKey.isNotBlank()) setQueryParameter("key", apiKey)
+        }
     }
 
     fun redactEndpoint(endpoint: String): String =
@@ -79,16 +79,5 @@ internal object EndpointBuilder {
 
     private fun normalizeOpenAiCompatibleBaseUrl(baseUrl: String): String {
         return baseUrl.trim().trimEnd('/')
-    }
-
-    private fun normalizeGeminiModelName(modelName: String): String {
-        val trimmed = modelName.trim().removePrefix("/")
-        return if (trimmed.startsWith("models/")) trimmed else "models/$trimmed"
-    }
-
-    private fun appendApiKeyQuery(endpoint: String, apiKey: String): String {
-        if (apiKey.isBlank()) return endpoint
-        val separator = if (endpoint.contains("?")) "&" else "?"
-        return endpoint + separator + "key=" + URLEncoder.encode(apiKey, Charsets.UTF_8.name())
     }
 }

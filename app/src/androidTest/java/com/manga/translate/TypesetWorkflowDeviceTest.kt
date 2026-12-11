@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.manga.translate.library.FolderTypesetResult
 import com.manga.translate.di.appContainer
 import com.manga.translate.model.BubbleLayoutMode
 import com.manga.translate.model.BubbleSource
@@ -89,7 +90,7 @@ class TypesetWorkflowDeviceTest {
             }
             source.eraseColor(Color.WHITE)
             savePage("blank.png")
-            assertFalse(container.folderTypesetter.prepare(folder) { _, _ -> })
+            assertEquals(FolderTypesetResult.NO_RESULT, container.folderTypesetter.prepare(folder) { _, _ -> })
 
             Canvas(source).drawText("Hello", 62f, 110f, Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 52f })
             val plain = savePage("plain.png")
@@ -102,7 +103,7 @@ class TypesetWorkflowDeviceTest {
             } finally {
                 patch.bitmap?.recycle()
             }
-            assertTrue(container.folderTypesetter.prepare(folder) { _, _ -> })
+            assertEquals(FolderTypesetResult.READY, container.folderTypesetter.prepare(folder) { _, _ -> })
         } finally {
             source.recycle()
             folder.deleteRecursively()

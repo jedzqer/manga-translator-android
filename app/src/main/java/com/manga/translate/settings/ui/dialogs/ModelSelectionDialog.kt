@@ -14,27 +14,6 @@ import com.manga.translate.settings.ui.SettingsFragment
 internal class ModelSelectionDialog(
     private val fragment: SettingsFragment
 ) {
-    fun showModelSelection(models: List<String>) {
-        val items = models.toTypedArray()
-        val currentSelection = fragment.fragmentBinding.modelNameInput.text
-            ?.toString()
-            ?.trim()
-            .orEmpty()
-        var selectedIndex = items.indexOf(currentSelection)
-        AlertDialog.Builder(fragment.requireContext())
-            .setTitle(R.string.fetch_models_title)
-            .setSingleChoiceItems(items, selectedIndex) { _, which ->
-                selectedIndex = which
-            }
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                if (selectedIndex >= 0) {
-                    fragment.fragmentBinding.modelNameInput.setText(items[selectedIndex])
-                }
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
     fun showFetchError(code: LlmErrorCode, detail: String? = null) {
         showFetchError(code.value, detail)
     }

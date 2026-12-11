@@ -39,6 +39,7 @@ class LlmClient(
 ) : LlmGateway {
     private val appContext = context.applicationContext
     private val httpTransport = HttpTransport()
+    internal val modelDirectory = ModelsDevDirectory(appContext.cacheDir, httpTransport)
     private val payloadBuilder = PayloadBuilder(appContext, settingsStore)
     private val responseParser = ResponseParser()
     private val textUsageCalibration = TextUsageCalibration()
@@ -176,8 +177,8 @@ class LlmClient(
         val calibration = textCalibration(requestParameters, capability, task, promptAsset, payloadTemplate, composition)
         val template = BudgetedTextTemplate(payloadTemplate, requestParameters.protocol, capability,
             estimatedContentTokens, calibration?.estimator ?: Utf8TextTokenEstimator)
-        val timeout = requestTimeoutMs ?: RequestTimeoutPolicy.callTimeoutMs(settingsStore.loadApiTimeoutMs(), units.size)
-        val policy = retryHandler.buildRetryPolicy(retryCount)
+        val timeout = requestTimeoutMs ?: RequestTimeoutPolicy.callTimeoutMs(settingsStore.timeoutMs(settings), units.size)
+        val policy = retryHandler.buildRetryPolicy(retryCount, settingsStore.retries(settings))
         val context = currentCoroutineContext()[RequestBudgetContext] ?: RequestBudgetContext()
         val deadline = context.getOrStart(timeout, policy.maxAttempts)
         val attempts = currentCoroutineContext()[TextAttemptBudget] ?: TextAttemptBudget(
@@ -202,9 +203,11 @@ class LlmClient(
     suspend fun fetchModelList(
         apiUrl: String,
         apiKey: String,
-        apiFormat: ApiFormat
+        apiFormat: ApiFormat,
+        timeoutMs: Int = settingsStore.loadApiTimeoutMs(),
+        retries: Int = settingsStore.loadApiRetryCount()
     ): List<String> = withContext(Dispatchers.IO) {
-        requestModelList(apiUrl, apiKey, apiFormat)
+        requestModelList(apiUrl, apiKey, apiFormat, timeoutMs, retries)
     }
 
     override suspend fun recognizeImageText(image: Bitmap, language: TranslationLanguage): String? =
@@ -213,7 +216,7 @@ class LlmClient(
             if (!ocrSettings.hasApiCredentials()) {
                 return@withContext null
             }
-            return@withContext recognizeWithOpenAi(ocrSettings, image)
+            return@withContext recognizeWithModel(ocrSettings, image)
         }
 
     override suspend fun recognizePageRegions(image: Bitmap, requestedIds: List<Int>): Map<Int, String> =
@@ -222,31 +225,23 @@ class LlmClient(
             val settings = settingsStore.loadResolvedOcrApiSettings()
             if (!settings.hasApiCredentials()) throw LlmResponseException(
                 LlmErrorCode.MissingApiSettings, "OCR API unavailable")
-            val content = recognizeWithOpenAi(settings, image, requestedIds)
+            val content = recognizeWithModel(settings, image, requestedIds)
                 ?: throw LlmResponseException(LlmErrorCode.EmptyResponse, "Empty page OCR response")
             responseParser.parseImageItemsContent(content, requestedIds).items.associate {
                 it.id to it.translation
             }
         }
 
-    private suspend fun recognizeWithOpenAi(ocrSettings: OcrApiSettings, image: Bitmap,
+    private suspend fun recognizeWithModel(ocrSettings: OcrApiSettings, image: Bitmap,
         requestedIds: List<Int>? = null): String? {
-        val endpoint = EndpointBuilder.buildOpenAiCompatibleChatEndpoint(ocrSettings.apiUrl)
-        val request = httpTransport.buildJsonPostRequest(
-            endpoint = endpoint,
-            payload = payloadBuilder.buildImageOcrPayload(ocrSettings, image, requestedIds),
-            settings = ApiSettings(
-                apiUrl = ocrSettings.apiUrl,
-                apiKey = ocrSettings.apiKey,
-                modelName = ocrSettings.modelName,
-                apiFormat = ApiFormat.OPENAI_COMPATIBLE,
-                providerId = OCR_PROVIDER_ID
-            )
-        )
+        val api = ApiSettings(ocrSettings.apiUrl, ocrSettings.apiKey, ocrSettings.modelName, ocrSettings.format, ocrSettings.providerId)
+        val endpoint = EndpointBuilder.buildEndpoint(api, api.modelName)
+        val request = httpTransport.buildJsonPostRequest(endpoint,
+            payloadBuilder.buildImageOcrPayload(ocrSettings, image, requestedIds), api)
         val timeoutMs = ocrSettings.timeoutSeconds * 1000
         var lastErrorCode: String? = null
         var lastErrorBody: String? = null
-        val retryPolicy = RetryPolicy(RetryHandler.RETRY_COUNT, RetryMode.DEFAULT)
+        val retryPolicy = RetryPolicy(settingsStore.retries(api), RetryMode.CONFIGURABLE)
         val budget = (currentCoroutineContext()[RequestBudgetContext] ?: RequestBudgetContext())
             .getOrStart(timeoutMs, retryPolicy.maxAttempts)
         for (attempt in 1..retryPolicy.maxAttempts) {
@@ -274,9 +269,9 @@ class LlmClient(
                             null
                         } else {
                             val ocrContent = responseParser
-                                .parseResponseContent(body, ApiFormat.OPENAI_COMPATIBLE)?.trim()
+                                .parseResponseContent(body, ocrSettings.format)?.trim()
                             if (ocrContent != null &&
-                                responseParser.isTruncatedResponse(body, ApiFormat.OPENAI_COMPATIBLE)
+                                responseParser.isTruncatedResponse(body, ocrSettings.format)
                             ) {
                                 // 截断的 OCR 文本不完整，不能静默当正常结果使用。
                                 AppLogger.log(
@@ -432,8 +427,8 @@ class LlmClient(
             LlmErrorCode.Custom("TEXT_BUDGET_EXCEEDED"),
             "${plan.reason}: input=${plan.budget.inputTokens}, available=${plan.budget.availableInputTokens}",
             retryable = false)
-        val timeout = requestTimeoutMs ?: RequestTimeoutPolicy.callTimeoutMs(settingsStore.loadApiTimeoutMs())
-        val retryPolicy = retryHandler.buildRetryPolicy(retryCount)
+        val timeout = requestTimeoutMs ?: RequestTimeoutPolicy.callTimeoutMs(settingsStore.timeoutMs(settings))
+        val retryPolicy = retryHandler.buildRetryPolicy(retryCount, settingsStore.retries(settings))
         val budgetContext = currentCoroutineContext()[RequestBudgetContext] ?: RequestBudgetContext()
         val deadline = budgetContext.getOrStart(timeout, retryPolicy.maxAttempts)
         val attempts = currentCoroutineContext()[TextAttemptBudget]
@@ -523,8 +518,8 @@ class LlmClient(
         protocol: RequestProtocolCapabilities,
         textCalibration: TextUsageCalibration.Session? = null
     ): String? {
-        val callTimeoutMs = RequestTimeoutPolicy.callTimeoutMs(requestTimeoutMs ?: settingsStore.loadApiTimeoutMs())
-        val retryPolicy = retryPolicyOverride ?: retryHandler.buildRetryPolicy(retryCount)
+        val callTimeoutMs = RequestTimeoutPolicy.callTimeoutMs(requestTimeoutMs ?: settingsStore.timeoutMs(settings))
+        val retryPolicy = retryPolicyOverride ?: retryHandler.buildRetryPolicy(retryCount, settingsStore.retries(settings))
         val budget = (currentCoroutineContext()[RequestBudgetContext] ?: RequestBudgetContext())
             .getOrStart(callTimeoutMs, retryPolicy.maxAttempts)
         return budget.run {
@@ -715,7 +710,9 @@ class LlmClient(
     private suspend fun requestModelList(
         apiUrl: String,
         apiKey: String,
-        apiFormat: ApiFormat
+        apiFormat: ApiFormat,
+        timeoutMs: Int,
+        retries: Int
     ): List<String> {
         if (apiUrl.isBlank()) {
             throw LlmRequestException("MISSING_URL")
@@ -725,10 +722,9 @@ class LlmClient(
             ApiFormat.OPENAI_RESPONSES -> EndpointBuilder.buildOpenAiCompatibleModelsEndpoint(apiUrl)
             ApiFormat.GEMINI -> EndpointBuilder.buildGeminiModelsEndpoint(apiUrl, apiKey)
         }
-        val timeoutMs = settingsStore.loadApiTimeoutMs()
         var lastErrorCode: String? = null
         var lastErrorBody: String? = null
-        val retryPolicy = RetryPolicy(RetryHandler.RETRY_COUNT, RetryMode.DEFAULT)
+        val retryPolicy = RetryPolicy(retries, RetryMode.DEFAULT)
         val budget = (currentCoroutineContext()[RequestBudgetContext] ?: RequestBudgetContext())
             .getOrStart(timeoutMs, retryPolicy.maxAttempts)
         for (attempt in 1..retryPolicy.maxAttempts) {

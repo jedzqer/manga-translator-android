@@ -462,6 +462,7 @@ class SettingsStoreTest {
             settings.saveOcrApiSettings(localOcr)
             assertTrue(factory.buildFolderTask(folder, emptyList(), false).onlyTranslateBubbles)
 
+            settings.aiCatalog.update { it.copy(vl = requireNotNull(it.ocr)) }
             gateway.setVlDirectTranslateEnabled(folder, true)
             assertFalse(factory.buildFolderTask(folder, emptyList(), false).onlyTranslateBubbles)
 

@@ -1362,7 +1362,15 @@ class FloatingBallOverlayService : Service() {
                         val floatingSettings = settingsStore.loadFloatingTranslateApiSettings()
                         val (leftInset, rightInset) = settingsStore.loadFloatingDetectionHorizontalInsets()
                         val floatingApiSettings = settingsStore.loadResolvedFloatingTranslateApiSettings()
-                        val useVlDirectTranslate = floatingSettings.useVlDirectTranslate && llmClient.isConfigured(floatingApiSettings)
+                        val visualApi = if (floatingSettings.useVlDirectTranslate) settingsStore.visualTranslationModel() else null
+                        if (floatingSettings.useVlDirectTranslate && visualApi == null) {
+                            settingsStore.saveFloatingTranslateApiSettings(floatingSettings.copy(useVlDirectTranslate = false))
+                            runOnMainForDetectionGeneration(generation) {
+                                Toast.makeText(this@FloatingBallOverlayService, R.string.ai_vl_disabled, Toast.LENGTH_LONG).show()
+                            }
+                            return@launch
+                        }
+                        val useVlDirectTranslate = visualApi != null
                         val onlyBubbles = settingsStore.loadFloatingOnlyRecognizeBubbles()
                         val vlLayout = if (useVlDirectTranslate) detectVlWithinInsets(capturedBitmap,
                             floatingSettings.detectionTopInsetPercent, floatingSettings.detectionBottomInsetPercent,
@@ -1409,7 +1417,7 @@ class FloatingBallOverlayService : Service() {
                                 maskContour = region.maskContour
                             )
                         }
-                        val vlOutcome = if (useVlDirectTranslate) {
+                        val vlOutcome = if (visualApi != null) {
                             runOnMainForDetectionGeneration(generation) {
                                 showProgressStatus(
                                     getString(R.string.floating_progress_vl_translating, regionBubbles.size)
@@ -1417,8 +1425,8 @@ class FloatingBallOverlayService : Service() {
                             }
                             com.manga.translate.platform.PipelineBitmapDecoder.openCropSource(capturedBitmap).use { source ->
                                 appContainer.vlPageTranslationCoordinator.translate(source, requireNotNull(vlLayout),
-                                    floatingApiSettings, currentTranslationLanguage(), floatingTimeoutMs,
-                                    FLOATING_TRANSLATE_RETRY_COUNT, useCache = true)
+                                    visualApi, currentTranslationLanguage(), settingsStore.timeoutMs(visualApi),
+                                    settingsStore.retries(visualApi), useCache = true)
                             }
                         } else {
                             null

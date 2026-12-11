@@ -68,17 +68,16 @@ internal class ReadingEmptyBubbleCoordinator(
     ): EmptyBubbleProcessOutcome? = withContext(Dispatchers.Default) {
         val targets = baseTranslation.bubbles.filter { it.needsTranslationRetry() }
         if (targets.isEmpty()) return@withContext null
-        if (!settingsStore.load().isValid()) {
-            AppLogger.log("Reading", "Missing translate API settings for empty bubble translation")
-            throw LlmRequestException(
-                LlmErrorCode.MissingTranslateApiSettings,
-                appContext.getString(R.string.missing_translate_api_settings)
-            )
-        }
-
         val preferences = preferencesGateway
         val targetKey = translationTargetKey
         if (preferences.isVlDirectTranslateEnabled(folder) && !preferences.isFullTranslateEnabled(folder)) {
+            if (settingsStore.visualTranslationModel() == null) {
+                preferences.setVlDirectTranslateEnabled(folder, false)
+                withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(appContext, R.string.ai_vl_disabled, android.widget.Toast.LENGTH_LONG).show()
+                }
+                return@withContext null
+            }
             val settingsFolder = repository.resolveSettingsFolder(folder)
             val glossary = withContext(Dispatchers.IO) {
                 val chapterGlossary = glossaryStore.load(folder, targetKey)
@@ -99,6 +98,14 @@ internal class ReadingEmptyBubbleCoordinator(
                 translationStore.mergePending(imageFile, changes.additions, changes.removedIds)
             } ?: return@withContext null
             return@withContext EmptyBubbleProcessOutcome(result, true, result.bubbles.count { it.needsTranslationRetry() })
+        }
+
+        if (!settingsStore.load().isValid()) {
+            AppLogger.log("Reading", "Missing translate API settings for empty bubble translation")
+            throw LlmRequestException(
+                LlmErrorCode.MissingTranslateApiSettings,
+                appContext.getString(R.string.missing_translate_api_settings)
+            )
         }
 
         val ocrSettings = settingsStore.loadResolvedOcrApiSettings()

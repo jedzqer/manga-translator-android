@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:clipToPadding="false">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/api_url_layout"
+                style="@style/Widget.MangaTranslator.Input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:hint="@string/api_url_hint">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    style="@style/Widget.MangaTranslator.EditText"
+                    android:id="@+id/api_url_input"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="textUri" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <Button
+                android:id="@+id/api_format_button"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:layout_marginStart="2dp"
+                android:layout_marginEnd="2dp"
+                android:text="@string/api_format_button" />
+
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/api_key_layout"
+                style="@style/Widget.MangaTranslator.Input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:hint="@string/api_key_hint">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    style="@style/Widget.MangaTranslator.EditText"
+                    android:id="@+id/api_key_input"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="textPassword" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/api_timeout_layout"
+                style="@style/Widget.MangaTranslator.Input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:hint="@string/api_timeout_hint">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    style="@style/Widget.MangaTranslator.EditText"
+                    android:id="@+id/api_timeout_input"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="number" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <TextView
+                android:id="@+id/api_timeout_policy_description"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="@string/api_timeout_policy_description"
+                android:textAppearance="@style/Widget.MangaTranslator.BodyMuted" />
+
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/api_retry_count_layout"
+                style="@style/Widget.MangaTranslator.Input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:hint="@string/api_retry_count_hint">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    style="@style/Widget.MangaTranslator.EditText"
+                    android:id="@+id/api_retry_count_input"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="number" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+    </LinearLayout>
+</ScrollView>

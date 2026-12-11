@@ -43,6 +43,7 @@ import com.manga.translate.platform.StitchedBitmapCropSource
 import com.manga.translate.platform.recycleSafely
 import com.manga.translate.ocr.OcrTextSanitizer
 import com.manga.translate.settings.OCR_PROVIDER_ID
+import com.manga.translate.settings.ApiSettings
 import com.manga.translate.settings.OcrApiSettings
 import com.manga.translate.settings.SettingsStore
 import com.manga.translate.storage.FloatingTranslationCacheStore
@@ -531,8 +532,8 @@ internal class TranslationPipeline(
         if (baseTranslation != null && (baseTranslation.bubbles.none { it.needsTranslationRetry() } || baseTranslation.hasCrossPageBubbleGeometry())) {
             return@withContext FolderVlTranslateOutcome()
         }
-        val settings = translationSettings(imageFile)
-        if (!llmClient.isConfigured(settings)) return@withContext FolderVlTranslateOutcome()
+        val settings = settingsStore.visualTranslationModel()?.copy(translationStyle = translationSettings(imageFile).translationStyle)
+            ?: return@withContext FolderVlTranslateOutcome(requiresVlModel = true)
         val source = PipelineBitmapDecoder.openCropSource(imageFile) ?: return@withContext FolderVlTranslateOutcome()
         source.use {
             val detection = pageRegionDetector.detect(source, source.width, source.height)
@@ -541,7 +542,7 @@ internal class TranslationPipeline(
             val layout = if (baseTranslation == null) detection.vlLayout() else VlPageLayout(source.width, source.height,
                 baseTranslation.bubbles.filter { it.needsTranslationRetry() }, tiles = detection.tiles)
             val outcome = vlPageTranslationCoordinator.translate(source, layout, settings, language,
-                settingsStore.loadApiTimeoutMs(), settingsStore.loadApiRetryCount(), glossary, glossaryProcessingEnabled,
+                settingsStore.timeoutMs(settings), settingsStore.retries(settings), glossary, glossaryProcessingEnabled,
                 fullVisual = fullVisual)
             if (outcome.timedOut || outcome.requiresVlModel) return@withContext FolderVlTranslateOutcome(
                 timedOut = outcome.timedOut, requiresVlModel = outcome.requiresVlModel)
@@ -556,7 +557,7 @@ internal class TranslationPipeline(
             }
             val metadata = buildTranslationMetadata(imageFile, language,
                 mode = TranslationMetadata.MODE_VL_DIRECT, promptAsset = VL_PROMPT_ASSET,
-                ocrCacheMode = "", translationStyle = requireNotNull(settings.translationStyle))
+                ocrCacheMode = "", translationStyle = requireNotNull(settings.translationStyle), apiSettings = settings)
             val result = TranslationResult(imageFile.name, source.width, source.height, outcome.bubbles, metadata)
             FolderVlTranslateOutcome(result = result.copy(metadata = result.metadata.copy(status = result.deriveStatus())),
                 glossaryUsed = outcome.glossaryUsed)
@@ -571,8 +572,8 @@ internal class TranslationPipeline(
         fullVisual: Boolean = false
     ): List<FolderVlTranslateOutcome>? = withContext(Dispatchers.Default) {
         if (images.isEmpty()) return@withContext emptyList()
-        val settings = translationSettings(images.first())
-        if (!llmClient.isConfigured(settings)) return@withContext null
+        val settings = settingsStore.visualTranslationModel()?.copy(translationStyle = translationSettings(images.first()).translationStyle)
+            ?: return@withContext images.map { FolderVlTranslateOutcome(requiresVlModel = true) }
         // Keep folder-specific style instructions isolated.
         if (images.any { translationSettings(it).translationStyle != settings.translationStyle }) {
             return@withContext images.map { translateImageWithVl(it, language, glossary, glossaryProcessingEnabled, fullVisual = fullVisual) }
@@ -592,13 +593,13 @@ internal class TranslationPipeline(
         }
         val outcomes = vlPageTranslationCoordinator.translatePreparedPages(
             prepared, settings,
-            RequestTimeoutPolicy.callTimeoutMs(settingsStore.loadApiTimeoutMs(), prepared.count { it.images.isNotEmpty() }.coerceAtLeast(1)),
-            settingsStore.loadApiRetryCount(), glossary, glossaryProcessingEnabled
+            RequestTimeoutPolicy.callTimeoutMs(settingsStore.timeoutMs(settings), prepared.count { it.images.isNotEmpty() }.coerceAtLeast(1)),
+            settingsStore.retries(settings), glossary, glossaryProcessingEnabled
         )
         images.mapIndexed { index, image ->
             val metadata = buildTranslationMetadata(image, language,
                 mode = TranslationMetadata.MODE_VL_DIRECT, promptAsset = VL_PROMPT_ASSET,
-                ocrCacheMode = "", translationStyle = requireNotNull(settings.translationStyle))
+                ocrCacheMode = "", translationStyle = requireNotNull(settings.translationStyle), apiSettings = settings)
             val layout = prepared[index].layout
             val outcome = outcomes[index]
             val result = TranslationResult(image.name, layout.width, layout.height, outcome.bubbles, metadata)
@@ -841,9 +842,9 @@ internal class TranslationPipeline(
         mode: String,
         promptAsset: String,
         ocrCacheMode: String,
-        translationStyle: String = requireNotNull(translationSettings(imageFile).translationStyle)
+        translationStyle: String = requireNotNull(translationSettings(imageFile).translationStyle),
+        apiSettings: ApiSettings = settingsStore.load()
     ): TranslationMetadata {
-        val apiSettings = settingsStore.load()
         return TranslationMetadata(
             sourceLastModified = imageFile.lastModified(),
             sourceFileSize = imageFile.length(),
@@ -865,10 +866,10 @@ internal class TranslationPipeline(
         val effectiveUseLocalOcr = ocrSettings.useLocalOcr && language.supportsLocalOcr()
         val engineModel = if (effectiveUseLocalOcr) {
             "local:$cacheMode" + if (ocrSettings.apiSupplementEnabled) {
-                "|supplement-v3-masked-tiles:${ocrSettings.apiSupplementLevel.coerceIn(1, 3)}:${ocrSettings.ocrApiFormat.prefValue}:${ocrSettings.apiUrl}:${ocrSettings.modelName}"
+                "|supplement-v3-masked-tiles:${ocrSettings.apiSupplementLevel.coerceIn(1, 3)}:${ocrSettings.cacheIdentity()}"
             } else ""
         } else {
-            "api:${ocrSettings.modelName}|masked-tiles-v1"
+            "api:${ocrSettings.cacheIdentity()}|masked-tiles-v1"
         }
         return OcrMetadata(
             sourceLastModified = imageFile.lastModified(),

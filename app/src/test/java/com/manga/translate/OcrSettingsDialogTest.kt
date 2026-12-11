@@ -42,25 +42,21 @@ class OcrSettingsDialogTest {
                 return dialog to DialogOcrSettingsBinding.bind(root)
             }
             val (dialog, binding) = show()
-            val reuseMainApiHint = activity.getString(R.string.ocr_api_reuse_main_hint)
-            assertEquals(reuseMainApiHint, binding.ocrApiUrlLayout.placeholderText)
-            assertEquals(reuseMainApiHint, binding.ocrApiKeyLayout.placeholderText)
-            assertEquals(reuseMainApiHint, binding.ocrModelNameLayout.placeholderText)
-            assertEquals(View.GONE, binding.ocrApiUrlLayout.visibility)
+            assertEquals(View.GONE, binding.ocrModelButton.visibility)
             binding.apiOcrSupplementSlider.progress = 1
-            assertEquals(View.VISIBLE, binding.ocrApiUrlLayout.visibility)
-            assertTrue(binding.ocrApiUrlInput.isEnabled)
+            assertEquals(View.VISIBLE, binding.ocrModelButton.visibility)
+            assertTrue(binding.ocrModelButton.isEnabled)
             binding.apiOcrSupplementSlider.progress = 0
-            assertEquals(View.GONE, binding.ocrApiUrlLayout.visibility)
+            assertEquals(View.GONE, binding.ocrModelButton.visibility)
             binding.manualBubblesApiOcrSwitch.isChecked = true
-            assertEquals(View.VISIBLE, binding.ocrApiUrlLayout.visibility)
+            assertEquals(View.VISIBLE, binding.ocrModelButton.visibility)
             binding.useLocalOcrSwitch.isChecked = false
             assertFalse(binding.apiOcrSupplementSlider.isEnabled)
             binding.useLocalOcrSwitch.isChecked = true
             assertTrue(binding.apiOcrSupplementSlider.isEnabled)
             for (level in 1..3) {
                 binding.apiOcrSupplementSlider.progress = level
-                assertEquals(View.VISIBLE, binding.ocrApiUrlLayout.visibility)
+                assertEquals(View.VISIBLE, binding.ocrModelButton.visibility)
                 assertTrue(binding.apiOcrSupplementDescription.text.isNotBlank())
             }
             val scroll = binding.root

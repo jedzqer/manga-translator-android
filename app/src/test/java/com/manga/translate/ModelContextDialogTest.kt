@@ -37,25 +37,19 @@ class ModelContextDialogTest {
             settings.save(ApiSettings("https://example.test/v1", "key", "model"))
             val fragment = SettingsFragment()
             activity.supportFragmentManager.beginTransaction().add(android.R.id.content, fragment).commitNow()
-            val settingsBinding = fragment.fragmentBinding
-            assertFalse(settingsBinding.thinkingLengthButton.isEnabled)
-            for ((option, value) in listOf(1 to true, 2 to false, 0 to null)) {
-                settingsBinding.thinkingModeButton.performClick()
-                shadowOf(Looper.getMainLooper()).idle()
-                val modeDialog = ShadowDialog.getLatestDialog() as AlertDialog
-                val options = modeDialog.listView
-                options.performItemClick(options.getChildAt(option), option, options.adapter.getItemId(option))
-                val parameters = settings.loadLlmParameters()
-                assertEquals(value, parameters.enableThinking)
-                assertEquals(ThinkingLength.AUTO, parameters.thinkingLength)
-                assertEquals(value == true, settingsBinding.thinkingLengthButton.isEnabled)
+            fragment.fragmentBinding.aiCatalogButton.performClick()
+            fun latest() = ShadowDialog.getLatestDialog() as AlertDialog
+            fun viewWithText(dialog: AlertDialog, text: String): View {
+                val matches = arrayListOf<View>()
+                dialog.window!!.decorView.findViewsWithText(matches, text, View.FIND_VIEWS_WITH_TEXT)
+                return matches.first { (it as? android.widget.TextView)?.text.toString() == text }
             }
-            val button = fragment.fragmentBinding.modelContextButton
-            val parent = button.parent as ViewGroup
-            assertEquals(parent.indexOfChild(fragment.fragmentBinding.thinkingLengthButton) + 1,
-                parent.indexOfChild(button))
+            val catalog = latest()
+            lateinit var editor: AlertDialog
             fun open(): Pair<AlertDialog, DialogModelContextBinding> {
-                button.performClick()
+                (viewWithText(catalog, "model").parent as View).performClick()
+                editor = latest()
+                viewWithText(editor, activity.getString(R.string.model_context_title)).performClick()
                 shadowOf(Looper.getMainLooper()).idle()
                 val dialog = ShadowDialog.getLatestDialog() as AlertDialog
                 return dialog to DialogModelContextBinding.bind(dialog.findViewById<ScrollView>(R.id.model_context_scroll)!!)
@@ -82,6 +76,8 @@ class ModelContextDialogTest {
             binding.contextOutputInput.setText("20000")
             binding.contextTotalInput.setText("110000")
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            editor.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
             val expected = ModelContextLimits(100000, 20000, 110000)
             assertFalse(dialog.isShowing)
             assertEquals(expected, settings.loadModelContextSettings().limits)
@@ -91,9 +87,12 @@ class ModelContextDialogTest {
             assertEquals("", draft.contextOutputInput.text.toString())
             cancel.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
             assertEquals(expected, settings.loadModelContextSettings().limits)
+            editor.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
             val (clear, _) = open()
             clear.getButton(AlertDialog.BUTTON_NEUTRAL).performClick()
             clear.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            editor.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
             assertEquals(ModelContextLimits(), settings.loadModelContextSettings().limits)
         } finally {
             controller.pause().stop().destroy()

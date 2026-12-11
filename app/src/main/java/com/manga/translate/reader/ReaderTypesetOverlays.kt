@@ -2,7 +2,6 @@ package com.manga.translate.reader
 
 import android.content.Context
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import com.manga.translate.R
 import com.manga.translate.di.appContainer
 import com.manga.translate.platform.AppLogger
@@ -12,7 +11,6 @@ import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** View-owned work. A changed source or region cancels publication of its old patch. */
@@ -32,12 +30,6 @@ internal class ReaderTypesetOverlays<K>(private val context: Context, private va
         val entry = Entry(region)
         entries[key] = entry
         entry.job = scope.launch {
-            var dialog: AlertDialog? = null
-            val indicator = if (old != null) launch {
-                delay(250)
-                dialog = AlertDialog.Builder(context).setMessage(R.string.typeset_rebuilding)
-                    .setCancelable(false).show()
-            } else null
             try {
                 val patch = context.appContainer.typesetOverlays.patch(file, region)
                 if (entries[key] === entry) {
@@ -50,9 +42,6 @@ internal class ReaderTypesetOverlays<K>(private val context: Context, private va
                 reportFailure(e)
             } catch (e: LinkageError) {
                 reportFailure(e)
-            } finally {
-                indicator?.cancel()
-                dialog?.dismiss()
             }
         }
         return entry.patch

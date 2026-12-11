@@ -18,6 +18,7 @@ import com.manga.translate.R
 import com.manga.translate.app.MainActivity
 import com.manga.translate.detection.LocalModelMemoryManager
 import com.manga.translate.di.appContainer
+import com.manga.translate.library.FolderTypesetResult
 import com.manga.translate.library.LibraryUiBridge
 import com.manga.translate.platform.AppLogger
 import com.manga.translate.platform.GlobalTaskProgressStore
@@ -250,65 +251,10 @@ class TranslationKeepAliveService : Service() {
         taskPersistence.save(descriptor)
         acquireWakeLock()
         localModelLease = applicationContext.appContainer.localModelMemoryManager.acquire("TranslationKeepAlive")
-        val translationActionsCallback: (Boolean) -> Unit = { }
-        val coordinator = applicationContext.appContainer.createFolderTranslationCoordinator(
-            translationPipeline = applicationContext.appContainer.createTranslationPipeline(),
-            ui = ServiceLibraryUiCallbacks(taskId),
-            taskProgress = progress
-        )
-        val tasks = descriptor.toFolderTasks()
-        if (tasks.isEmpty()) {
-            progress.fail(
-                getString(R.string.translation_keepalive_title),
-                getString(R.string.translation_failed)
-            )
-            finishIdleTask(
-                clearPersistedTask = true
-            )
-            return
-        }
-        translationJob = when (descriptor.mode) {
-            TranslationTaskPersistence.MODE_COLLECTION -> {
-                val collectionFolder = descriptor.collectionFolderPath?.let(::File)
-                if (collectionFolder == null || !collectionFolder.exists()) {
-                    progress.fail(
-                        getString(R.string.translation_keepalive_title),
-                        getString(R.string.translation_failed)
-                    )
-                    finishIdleTask(
-                        clearPersistedTask = true
-                    )
-                    return
-                }
-                coordinator.translateCollection(
-                    scope = serviceScope,
-                    collectionFolder = collectionFolder,
-                    tasks = tasks,
-                    onTranslateEnabled = translationActionsCallback
-                )
-            }
-            TranslationTaskPersistence.MODE_BATCH -> {
-                coordinator.translateBatch(
-                    scope = serviceScope,
-                    tasks = tasks,
-                    onTranslateEnabled = translationActionsCallback
-                )
-            }
-            else -> {
-                val first = tasks.first()
-                coordinator.translateFolder(
-                    scope = serviceScope,
-                    folder = first.folder,
-                    images = first.images,
-                    force = first.force,
-                    fullTranslate = first.fullTranslate,
-                    glossaryProcessingEnabled = first.glossaryProcessingEnabled,
-                    useVlDirectTranslate = first.useVlDirectTranslate,
-                    onlyTranslateBubbles = first.onlyTranslateBubbles,
-                    language = first.language,
-                    onTranslateEnabled = translationActionsCallback
-                )
-            }
+        translationJob = if (descriptor.mode == TranslationTaskPersistence.MODE_TYPESET) {
+            descriptor.collectionFolderPath?.let { startTypesetting(File(it), progress) }
+        } else {
+            launchTranslation(descriptor, progress, taskId)
         }
         if (translationJob == null) {
             progress.fail(getString(R.string.translation_keepalive_title), GlobalTaskProgressStore.state.value.detail)
@@ -341,6 +287,98 @@ class TranslationKeepAliveService : Service() {
                     cancelActionEnabled = false
                     stopSelf()
                 }
+            }
+        }
+    }
+
+    private fun startTypesetting(folder: File, progress: TaskProgressWriter): Job {
+        val title = getString(R.string.folder_typeset)
+        val job = serviceScope.launch {
+            try {
+                val result = appContainer.folderTypesetter.prepare(folder) { page, total ->
+                    progress.show(title, getString(R.string.typeset_progress, page, total), page, total)
+                }
+                when (result) {
+                    FolderTypesetResult.READY -> {
+                        appContainer.libraryPreferencesGateway.setTypesettingEnabled(folder, true)
+                        progress.complete(title, getString(R.string.typeset_done))
+                    }
+                    FolderTypesetResult.EMPTY -> progress.complete(title, getString(R.string.typeset_empty))
+                    FolderTypesetResult.NO_RESULT -> progress.fail(title, getString(R.string.typeset_no_result))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.log("Typesetting", "Folder preparation failed", e)
+                progress.fail(title, getString(R.string.typeset_failed))
+            } catch (e: LinkageError) {
+                AppLogger.log("Typesetting", "Native runtime unavailable", e)
+                progress.fail(title, getString(R.string.typeset_failed))
+            }
+        }
+        val cancellation = TranslationCancellationRegistry.register {
+            if (job.isActive) {
+                job.cancel()
+                true
+            } else false
+        }
+        job.invokeOnCompletion { cancellation.unregister() }
+        return job
+    }
+
+    private fun launchTranslation(descriptor: TranslationTaskDescriptor, progress: TaskProgressWriter, taskId: String): Job? {
+        val translationActionsCallback: (Boolean) -> Unit = { }
+        val coordinator = applicationContext.appContainer.createFolderTranslationCoordinator(
+            translationPipeline = applicationContext.appContainer.createTranslationPipeline(),
+            ui = ServiceLibraryUiCallbacks(taskId),
+            taskProgress = progress
+        )
+        val tasks = descriptor.toFolderTasks()
+        if (tasks.isEmpty()) {
+            progress.fail(
+                getString(R.string.translation_keepalive_title),
+                getString(R.string.translation_failed)
+            )
+            return null
+        }
+        return when (descriptor.mode) {
+            TranslationTaskPersistence.MODE_COLLECTION -> {
+                val collectionFolder = descriptor.collectionFolderPath?.let(::File)
+                if (collectionFolder == null || !collectionFolder.exists()) {
+                    progress.fail(
+                        getString(R.string.translation_keepalive_title),
+                        getString(R.string.translation_failed)
+                    )
+                    return null
+                }
+                coordinator.translateCollection(
+                    scope = serviceScope,
+                    collectionFolder = collectionFolder,
+                    tasks = tasks,
+                    onTranslateEnabled = translationActionsCallback
+                )
+            }
+            TranslationTaskPersistence.MODE_BATCH -> {
+                coordinator.translateBatch(
+                    scope = serviceScope,
+                    tasks = tasks,
+                    onTranslateEnabled = translationActionsCallback
+                )
+            }
+            else -> {
+                val first = tasks.first()
+                coordinator.translateFolder(
+                    scope = serviceScope,
+                    folder = first.folder,
+                    images = first.images,
+                    force = first.force,
+                    fullTranslate = first.fullTranslate,
+                    glossaryProcessingEnabled = first.glossaryProcessingEnabled,
+                    useVlDirectTranslate = first.useVlDirectTranslate,
+                    onlyTranslateBubbles = first.onlyTranslateBubbles,
+                    language = first.language,
+                    onTranslateEnabled = translationActionsCallback
+                )
             }
         }
     }
@@ -760,7 +798,7 @@ class TranslationKeepAliveService : Service() {
 
         private fun describeTaskLabel(context: Context, descriptor: TranslationTaskDescriptor): String {
             return when (descriptor.mode) {
-                TranslationTaskPersistence.MODE_COLLECTION -> descriptor.collectionFolderPath
+                TranslationTaskPersistence.MODE_TYPESET, TranslationTaskPersistence.MODE_COLLECTION -> descriptor.collectionFolderPath
                     ?.let(::File)
                     ?.name
                     .orEmpty()

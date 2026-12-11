@@ -85,7 +85,7 @@ class FolderTranslationWindowTest {
                     container.ocrStore.save(image, PageOcrResult(
                         image, 100, 100, listOf(OcrBubble(0, RectF(10f, 10f, 90f, 90f), "source_$index")),
                         cacheMode = cacheMode,
-                        metadata = OcrMetadata(cacheMode = cacheMode, language = TranslationLanguage.JA_TO_ZH.name, engineModel = "api:ocr-test|masked-tiles-v1")
+                        metadata = OcrMetadata(cacheMode = cacheMode, language = TranslationLanguage.JA_TO_ZH.name, engineModel = "api:${settings.loadResolvedOcrApiSettings().cacheIdentity()}|masked-tiles-v1")
                     ))
                 }
             } finally { bitmap.recycle() }
@@ -196,6 +196,8 @@ class FolderTranslationWindowTest {
         fun source(index: Int) = "source_${index}_".padEnd(320, 'a')
         val firstWindowGlossaryRequests = 1
         try {
+            server.start()
+            settings.save(ApiSettings(server.url("/").toString(), "test-key", "test-model", ApiFormat.OPENAI_COMPATIBLE))
             val bitmap = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
             try {
                 for ((index, image) in images.withIndex()) {
@@ -204,7 +206,7 @@ class FolderTranslationWindowTest {
                         imageFile = image, width = 100, height = 100,
                         bubbles = listOf(OcrBubble(0, RectF(10f, 10f, 90f, 90f), source(index))),
                         cacheMode = cacheMode,
-                        metadata = OcrMetadata(cacheMode = cacheMode, language = TranslationLanguage.JA_TO_ZH.name, engineModel = "api:ocr-test|masked-tiles-v1")
+                        metadata = OcrMetadata(cacheMode = cacheMode, language = TranslationLanguage.JA_TO_ZH.name, engineModel = "api:${settings.loadResolvedOcrApiSettings().cacheIdentity()}|masked-tiles-v1")
                     ))
                 }
             } finally {
@@ -274,8 +276,6 @@ class FolderTranslationWindowTest {
                     MockResponse().setResponseCode(400).setBody("test assertion failed")
                 }
             }
-            server.start()
-            settings.save(ApiSettings(server.url("/").toString(), "test-key", "test-model", ApiFormat.OPENAI_COMPATIBLE))
             val coordinator = container.createFolderTranslationCoordinator(pipeline, ui,
                 com.manga.translate.platform.GlobalTaskProgressStore.begin(java.util.UUID.randomUUID().toString(), "Translation", "Preparing"))
             val task = if (batch) {

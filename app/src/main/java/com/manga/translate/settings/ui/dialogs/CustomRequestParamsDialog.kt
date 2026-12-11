@@ -149,7 +149,7 @@ internal class CustomRequestParamsDialog(
                 }
             }
         val conflict = activeParamKeys.firstOrNull { key ->
-            key in LlmClient.reservedRequestKeys(fragment.currentApiFormat())
+            key in LlmClient.reservedRequestKeys(settingsStore.load().apiFormat)
         }
         return if (conflict != null) {
             fragment.getString(R.string.custom_request_params_conflict_error, conflict)

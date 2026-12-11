@@ -47,11 +47,6 @@ class TranslationBatchPagesDialogTest {
                 .add(android.R.id.content, fragment).commitNow()
             val settingsBinding = fragment.fragmentBinding
             val button = settingsBinding.translationRequestSettingsButton
-            val parent = button.parent as ViewGroup
-            assertEquals(
-                parent.indexOfChild(settingsBinding.thinkingModeButton) + 1,
-                parent.indexOfChild(settingsBinding.fetchModelsButton)
-            )
             button.performClick()
             shadowOf(android.os.Looper.getMainLooper()).idle()
             val dialog = ShadowDialog.getLatestDialog() as AlertDialog

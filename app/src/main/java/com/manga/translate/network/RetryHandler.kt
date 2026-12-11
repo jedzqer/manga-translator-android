@@ -14,8 +14,7 @@ import kotlin.random.Random
  */
 internal class RetryHandler(private val settingsStore: SettingsStore) {
     /** 门面传入默认 RETRY_COUNT 时改用 SettingsStore 的配置值，否则使用调用方显式值。 */
-    fun buildRetryPolicy(retryCount: Int): RetryPolicy {
-        val configuredRetryCount = settingsStore.loadApiRetryCount()
+    fun buildRetryPolicy(retryCount: Int, configuredRetryCount: Int = settingsStore.loadApiRetryCount()): RetryPolicy {
         return RetryPolicy(
             maxAttempts = if (retryCount == RETRY_COUNT) configuredRetryCount else retryCount.coerceAtLeast(1),
             mode = RetryMode.CONFIGURABLE

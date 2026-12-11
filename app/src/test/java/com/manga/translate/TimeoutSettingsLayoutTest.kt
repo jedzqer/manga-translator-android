@@ -34,7 +34,7 @@ class TimeoutSettingsLayoutTest {
         val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_MangaTranslator)
         val density = context.resources.displayMetrics.density
         for ((layout, inputId) in listOf(
-            R.layout.fragment_settings to R.id.api_timeout_input,
+            R.layout.dialog_ai_provider to R.id.api_timeout_input,
             R.layout.dialog_floating_translate_settings to R.id.floating_api_timeout_input
         )) {
             val root = LayoutInflater.from(context).inflate(layout, null) as ViewGroup

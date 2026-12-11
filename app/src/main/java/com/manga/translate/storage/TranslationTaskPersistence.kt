@@ -112,6 +112,11 @@ internal class TranslationTaskPersistence(context: Context) {
             )
         }
 
+        fun forTypesetting(folder: File) = TranslationTaskDescriptor(
+            mode = MODE_TYPESET, collectionFolderPath = folder.absolutePath, tasks = emptyList()
+        )
+
+        internal const val MODE_TYPESET = "typeset"
         private const val MODE_SINGLE = "single"
         internal const val MODE_COLLECTION = "collection"
         internal const val MODE_BATCH = "batch"

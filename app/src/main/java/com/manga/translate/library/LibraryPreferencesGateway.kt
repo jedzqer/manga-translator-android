@@ -28,6 +28,14 @@ internal class LibraryPreferencesGateway(
 
     fun isTypesettingEnabled(folder: File) = prefs.getBoolean(typesetPrefix + folder.absolutePath, false)
 
+    fun observeTypesettingChanges(onChange: (File) -> Unit): () -> Unit {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key != null && key.startsWith(typesetPrefix)) onChange(File(key.removePrefix(typesetPrefix)))
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
     fun setTypesettingEnabled(folder: File, enabled: Boolean) {
         prefs.edit { putBoolean(typesetPrefix + folder.absolutePath, enabled) }
     }

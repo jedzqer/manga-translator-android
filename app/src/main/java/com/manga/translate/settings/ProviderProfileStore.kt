@@ -198,7 +198,7 @@ internal class ProviderProfileStore(
         )
     }
 
-    private fun captureCurrentAiProviderProfile(name: String): AiProviderProfile {
+    internal fun captureCurrentAiProviderProfile(name: String): AiProviderProfile {
         return AiProviderProfile(
             name = name,
             mainSettings = apiSettingsStore.load(),

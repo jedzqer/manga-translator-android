@@ -2,6 +2,7 @@ package com.manga.translate.storage
 
 import android.content.Context
 import android.net.Uri
+import com.manga.translate.settings.AiModelCatalogStore
 import com.manga.translate.settings.SettingsStore
 import java.io.File
 import java.io.FilterOutputStream
@@ -35,6 +36,21 @@ class AppBackupSelectionTest {
         File(context.filesDir, SettingsStore.AI_PROVIDER_PROFILES_FILE_NAME).writeText("profiles")
         File(context.filesDir, "custom_fonts").mkdirs()
         File(context.filesDir, "custom_fonts/font.ttf").writeText("font")
+    }
+
+    @Test fun malformedCatalogIsRejectedBeforeRestoringAnyCategory() = runBlocking {
+        seed()
+        val settings = prefs(SettingsStore.PREFS_NAME)
+        val archive = Uri.fromFile(File(context.cacheDir, "damaged.zip"))
+        settings.edit().putString(AiModelCatalogStore.KEY, """{"providers":[]}""").commit()
+        manager.exportTo(archive)
+        library.deleteRecursively()
+        val good = """{"providers":[],"models":[]}"""
+        settings.edit().putString(AiModelCatalogStore.KEY, good).putString("test_setting", "current").commit()
+        assertTrue(runCatching { manager.importFrom(archive) }.isFailure)
+        assertEquals(good, settings.getString(AiModelCatalogStore.KEY, null))
+        assertEquals("current", settings.getString("test_setting", null))
+        assertFalse(File(library, "chapter/page.json").exists())
     }
 
     @Test

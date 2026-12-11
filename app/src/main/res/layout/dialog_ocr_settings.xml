@@ -57,95 +57,11 @@
             android:text="@string/ocr_settings_note_local"
             android:textAppearance="@style/Widget.MangaTranslator.BodyMuted" />
 
-        <com.google.android.material.textfield.TextInputLayout
-            android:id="@+id/ocr_api_format_layout"
-            style="@style/Widget.MangaTranslator.Input"
+        <Button
+            android:id="@+id/ocr_model_button"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:hint="@string/ocr_api_format_hint"
-            app:endIconMode="dropdown_menu"
-            android:visibility="gone">
-
-            <com.google.android.material.textfield.MaterialAutoCompleteTextView
-                style="@style/Widget.MangaTranslator.DialogEditText"
-                android:id="@+id/ocr_api_format_input"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:focusable="false"
-                android:importantForAutofill="no"
-                android:inputType="none" />
-        </com.google.android.material.textfield.TextInputLayout>
-
-        <com.google.android.material.textfield.TextInputLayout
-            android:id="@+id/ocr_api_url_layout"
-            style="@style/Widget.MangaTranslator.Input"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:hint="@string/ocr_api_url_hint"
-            app:placeholderTextColor="?attr/dialogHintTextColor"
-            app:placeholderText="@string/ocr_api_reuse_main_hint">
-
-            <com.google.android.material.textfield.TextInputEditText
-                style="@style/Widget.MangaTranslator.DialogEditText"
-                android:id="@+id/ocr_api_url_input"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:inputType="textUri" />
-        </com.google.android.material.textfield.TextInputLayout>
-
-        <com.google.android.material.textfield.TextInputLayout
-            android:id="@+id/ocr_api_key_layout"
-            style="@style/Widget.MangaTranslator.Input"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:hint="@string/ocr_api_key_hint"
-            app:placeholderTextColor="?attr/dialogHintTextColor"
-            app:placeholderText="@string/ocr_api_reuse_main_hint">
-
-            <com.google.android.material.textfield.TextInputEditText
-                style="@style/Widget.MangaTranslator.DialogEditText"
-                android:id="@+id/ocr_api_key_input"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:inputType="textPassword" />
-        </com.google.android.material.textfield.TextInputLayout>
-
-        <com.google.android.material.textfield.TextInputLayout
-            android:id="@+id/ocr_model_name_layout"
-            style="@style/Widget.MangaTranslator.Input"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:hint="@string/ocr_model_name_hint"
-            app:placeholderTextColor="?attr/dialogHintTextColor"
-            app:placeholderText="@string/ocr_api_reuse_main_hint">
-
-            <com.google.android.material.textfield.TextInputEditText
-                style="@style/Widget.MangaTranslator.DialogEditText"
-                android:id="@+id/ocr_model_name_input"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:inputType="text" />
-        </com.google.android.material.textfield.TextInputLayout>
-
-        <com.google.android.material.textfield.TextInputLayout
-            android:id="@+id/ocr_api_timeout_layout"
-            style="@style/Widget.MangaTranslator.Input"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:hint="@string/ocr_api_timeout_hint">
-
-            <com.google.android.material.textfield.TextInputEditText
-                style="@style/Widget.MangaTranslator.DialogEditText"
-                android:id="@+id/ocr_api_timeout_input"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:inputType="number" />
-        </com.google.android.material.textfield.TextInputLayout>
+            android:text="@string/ai_ocr_model" />
 
         <com.google.android.material.textfield.TextInputLayout
             android:id="@+id/ocr_api_concurrency_layout"

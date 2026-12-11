@@ -142,8 +142,16 @@ data class OcrApiSettings(
     val apiSupplementEnabled: Boolean = false,
     val manualBubblesUseApi: Boolean = false,
     // Keep the old enabled setting independent; existing enabled profiles retain medium strength.
-    val apiSupplementLevel: Int = 2
+    val apiSupplementLevel: Int = 2,
+    val format: ApiFormat = ApiFormat.OPENAI_COMPATIBLE,
+    val providerId: String = OCR_PROVIDER_ID
 ) {
+    internal fun cacheIdentity(): String {
+        val identity = listOf(providerId, format.prefValue, apiUrl, modelName).joinToString("\u0000")
+        return java.security.MessageDigest.getInstance("SHA-256")
+            .digest(identity.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+    }
+
     fun hasApiCredentials(): Boolean = apiUrl.isNotBlank() && apiKey.isNotBlank() && modelName.isNotBlank()
 
     fun isValid(): Boolean {
@@ -283,13 +291,24 @@ class SettingsStore(context: Context) {
         llmParameterStore = llmParameterStore
     )
 
+    internal val aiCatalog = AiModelCatalogStore(storage) {
+        migrateAiCatalog(providerProfileStore.captureCurrentAiProviderProfile(""),
+            providerProfileStore.loadAiProviderProfilesState(),
+            listOf(KEY_MODEL_NAME, KEY_API_KEY, KEY_API_URL).any(storage.prefs::contains))
+    }
+    private val missingModel = ApiSettings("", "", "")
+    internal fun visualTranslationModel(): ApiSettings? = aiCatalog.load().let { it.visionApi(it.vl ?: it.main)?.takeIf(ApiSettings::isValid) }
+    internal fun providerFor(settings: ApiSettings) = aiCatalog.existing()?.provider(settings.providerId)
+    internal fun timeoutMs(settings: ApiSettings) = providerFor(settings)?.let { it.timeout * 1000 } ?: loadApiTimeoutMs()
+    internal fun retries(settings: ApiSettings) = providerFor(settings)?.retries ?: loadApiRetryCount()
+
     val settingsVersion: StateFlow<Long>
         get() = storage.settingsObserver.version
 
     val settingChanges: SharedFlow<Set<String>>
         get() = storage.settingsObserver.changes
 
-    fun load(): ApiSettings = apiSettingsStore.load()
+    fun load(): ApiSettings = aiCatalog.existing()?.let { it.api(it.main) ?: missingModel } ?: apiSettingsStore.load()
 
     fun save(settings: ApiSettings) {
         apiSettingsStore.save(settings)
@@ -306,7 +325,10 @@ class SettingsStore(context: Context) {
     }
 
     fun loadResolvedFloatingTranslateApiSettings(): ApiSettings {
-        return apiSettingsStore.loadResolvedFloatingTranslateApiSettings()
+        val floating = loadFloatingTranslateApiSettings()
+        val main = load()
+        return main.copy(apiUrl = floating.apiUrl.ifBlank { main.apiUrl }, apiKey = floating.apiKey.ifBlank { main.apiKey },
+            modelName = floating.modelName.ifBlank { main.modelName })
     }
 
     fun saveFloatingTranslateApiSettings(settings: FloatingTranslateApiSettings) {
@@ -317,12 +339,11 @@ class SettingsStore(context: Context) {
 
     fun loadResolvedOcrApiSettings(): OcrApiSettings {
         val ocrSettings = loadOcrApiSettings()
-        val mainSettings = load()
-        return ocrSettings.copy(
-            apiUrl = ocrSettings.apiUrl.ifBlank { mainSettings.apiUrl },
-            apiKey = ocrSettings.apiKey.ifBlank { mainSettings.apiKey },
-            modelName = ocrSettings.modelName.ifBlank { mainSettings.modelName }
-        )
+        val catalog = aiCatalog.load()
+        val api = catalog.visionApi(catalog.ocr) ?: missingModel
+        return ocrSettings.copy(apiUrl = api.apiUrl, apiKey = api.apiKey, modelName = api.modelName,
+            format = api.apiFormat, providerId = api.providerId,
+            timeoutSeconds = catalog.provider(api.providerId)?.timeout ?: ocrSettings.timeoutSeconds)
     }
 
     fun saveOcrApiSettings(settings: OcrApiSettings) {
@@ -363,7 +384,7 @@ class SettingsStore(context: Context) {
         return apiSettingsStore.persistMainSettings(form)
     }
 
-    fun loadApiRetryCount(): Int = apiSettingsStore.loadApiRetryCount()
+    fun loadApiRetryCount(): Int = aiCatalog.existing()?.let { it.provider(it.model(it.main)?.provider)?.retries } ?: apiSettingsStore.loadApiRetryCount()
 
     fun saveApiRetryCount(value: Int) {
         apiSettingsStore.saveApiRetryCount(value)
@@ -382,9 +403,9 @@ class SettingsStore(context: Context) {
         apiSettingsStore.saveMaxConcurrency(value)
     }
 
-    fun loadApiTimeoutSeconds(): Int = apiSettingsStore.loadApiTimeoutSeconds()
+    fun loadApiTimeoutSeconds(): Int = aiCatalog.existing()?.let { it.provider(it.model(it.main)?.provider)?.timeout } ?: apiSettingsStore.loadApiTimeoutSeconds()
 
-    fun loadApiTimeoutMs(): Int = apiSettingsStore.loadApiTimeoutMs()
+    fun loadApiTimeoutMs(): Int = loadApiTimeoutSeconds() * 1000
 
     fun saveApiTimeoutSeconds(value: Int) {
         apiSettingsStore.saveApiTimeoutSeconds(value)
@@ -462,18 +483,24 @@ class SettingsStore(context: Context) {
 
     fun markTutorialPromptShown() = appSettingsStore.markTutorialPromptShown()
 
-    fun loadLlmParameters(): LlmParameterSettings = llmParameterStore.loadLlmParameters()
+    fun loadLlmParameters(settings: ApiSettings = load()): LlmParameterSettings =
+        aiCatalog.existing()?.let { it.find(settings)?.parameters ?: LlmParameterSettings() } ?: llmParameterStore.loadLlmParameters()
 
     fun saveLlmParameters(settings: LlmParameterSettings) {
         llmParameterStore.saveLlmParameters(settings)
     }
 
     fun loadCustomRequestParameters(): List<CustomRequestParameter> {
-        return providerProfileStore.loadCustomRequestParameters()
+        return aiCatalog.existing()?.let { it.provider(it.model(it.main)?.provider)?.custom.orEmpty() } ?: providerProfileStore.loadCustomRequestParameters()
     }
 
     fun saveCustomRequestParameters(parameters: List<CustomRequestParameter>) {
-        providerProfileStore.saveCustomRequestParameters(parameters)
+        if (aiCatalog.existing() != null) {
+            aiCatalog.update { catalog ->
+                val id = catalog.model(catalog.main)?.provider
+                catalog.copy(providers = catalog.providers.map { if (it.id == id) it.copy(custom = parameters) else it })
+            }
+        } else providerProfileStore.saveCustomRequestParameters(parameters)
     }
 
     internal fun notifyImportedSettings() {
@@ -497,7 +524,10 @@ class SettingsStore(context: Context) {
     }
 
     fun loadModelContextSettings(settings: ApiSettings = load()): ModelContextSettings =
-        providerProfileStore.loadModelContextSettings(settings)
+        aiCatalog.existing()?.let { catalog ->
+            ModelContextSettings(catalog.provider(settings.providerId)?.domain, ModelContextIdentity.from(settings),
+                catalog.find(settings)?.capabilities?.limits ?: ModelContextLimits())
+        } ?: providerProfileStore.loadModelContextSettings(settings)
 
     fun saveModelContextSettings(settings: ModelContextSettings): Boolean =
         providerProfileStore.saveModelContextSettings(settings)
@@ -676,12 +706,13 @@ class SettingsStore(context: Context) {
 }
 
 data class LlmParameterSettings(
-    val temperature: Double?,
-    val topP: Double?,
-    val topK: Int?,
-    val maxOutputTokens: Int?,
-    val enableThinking: Boolean?,
+    val temperature: Double? = null,
+    val topP: Double? = null,
+    val topK: Int? = null,
+    val maxOutputTokens: Int? = null,
+    val enableThinking: Boolean? = null,
     val thinkingLength: ThinkingLength = ThinkingLength.DEFAULT,
-    val frequencyPenalty: Double?,
-    val presencePenalty: Double?
+    val frequencyPenalty: Double? = null,
+    val presencePenalty: Double? = null,
+    val effort: String? = null
 )

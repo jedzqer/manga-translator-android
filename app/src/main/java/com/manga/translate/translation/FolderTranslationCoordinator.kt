@@ -296,7 +296,8 @@ internal class FolderTranslationCoordinator(
             taskProgress.fail(appContext.getString(R.string.translation_keepalive_title), appContext.getString(R.string.folder_chapters_empty))
             return null
         }
-        if (!llmClient.isConfigured()) {
+        if (tasks.any { if (it.useVlDirectTranslate && !it.fullTranslate) settingsStore.visualTranslationModel() == null
+                else !llmClient.isConfigured() }) {
             taskProgress.fail(appContext.getString(R.string.translation_keepalive_title), appContext.getString(R.string.missing_api_settings))
             return null
         }
@@ -438,7 +439,7 @@ internal class FolderTranslationCoordinator(
             taskProgress.fail(appContext.getString(R.string.translation_keepalive_title), appContext.getString(R.string.folder_images_empty))
             return null
         }
-        if (!llmClient.isConfigured()) {
+        if (if (useVlDirectTranslate) settingsStore.visualTranslationModel() == null else !llmClient.isConfigured()) {
             taskProgress.fail(appContext.getString(R.string.translation_keepalive_title), appContext.getString(R.string.missing_api_settings))
             return null
         }

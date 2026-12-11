@@ -55,8 +55,8 @@ Set the source language per folder: Japanese, English, Korean, Simplified Chines
 
 ## Quick Start
 
-1. Install the APK and configure the main AI service in Settings: API format, URL, key and model name. You can use “Fetch model list” to select a model.
-2. Choose recognition settings. Local OCR is ready to use; API OCR or AI OCR supplementation requires a separately configured OCR service with image input. Direct VL requires image input support from the main AI model.
+1. Install the APK and open **AI configuration** to save a provider URL, key and API format. Enter a model ID or fetch the provider’s list, review the capabilities from Models.dev and save. Pick the main model under **Choose translation models**.
+2. Choose recognition settings. Local OCR is ready to use; select a saved vision model for API OCR and supplementation. Direct VL can use a dedicated vision model or follow the main translation model.
 3. Import images, folders or CBZ / ZIP / PDF files into the library. Check page order and choose the source language, reading mode and translation mode.
 4. Start folder or collection translation and follow task progress. Open the reader to adjust bubble positions, layout and fonts.
 5. For screen translation, grant overlay and screen-capture permissions, choose a language and start the floating ball. Use its actions to translate or clear the screen.
@@ -65,7 +65,7 @@ Set the source language per folder: Japanese, English, Korean, Simplified Chines
 
 **What API URL should I enter?**
 
-Use the address supplied by your provider, such as `https://api.deepseek.com/v1`. OpenAI-compatible Chat appends `/chat/completions`; Responses appends `/responses`. URLs already ending in the matching endpoint are used as-is; the app does not insert `/v1`. OCR APIs support OpenAI-compatible Chat only. Match the format, model name and image-input support to your provider. See the [Configure an API section of the English Tutorial](./Tutorial/Tutorial_EN.md#2-configure-an-api).
+Use the address supplied by your provider, such as `https://api.deepseek.com/v1`. OpenAI-compatible Chat appends `/chat/completions`; Responses appends `/responses`. URLs already ending in the matching endpoint are used as-is; the app does not insert `/v1`. API OCR uses the selected model’s provider format. Match the format, model name and image-input support to your provider. See the [Configure an API section of the English Tutorial](./Tutorial/Tutorial_EN.md#2-configure-an-api).
 
 **What if requests exceed limits, time out or return incomplete translations?**
 

@@ -7,8 +7,10 @@ import com.manga.translate.model.BubbleTranslation
 import com.manga.translate.model.TranslationMetadata
 import com.manga.translate.model.TranslationResult
 import com.manga.translate.storage.TranslationStore
+import com.manga.translate.storage.LibraryStatusCache
 import java.io.File
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,6 +43,40 @@ class LibraryStatusLoadingTest {
             store.translationFileFor(image).delete()
             loader.refreshContent(folder, refreshed) { refreshed = it as FolderContent.Images }
             assertFalse(refreshed.items.single().translated)
+        }
+    }
+
+    @Test fun `truncated translations stay unreadable and the shelf caches the corrected badge`() = runBlocking {
+        withLoader { folder, loader, store ->
+            val modes = listOf("standard" to "success", "manual" to "partial")
+            val originals = modes.map { (mode, status) ->
+                val image = File(folder, "$mode.jpg").apply { writeText("image") }
+                val bytes = """{"metadata":{"mode":"$mode","status":"$status"},"bubbles":[{"id":1}""".toByteArray()
+                val file = store.translationFileFor(image)
+                file.writeBytes(bytes)
+                assertTrue(file.setLastModified(1_600_000_000_000L))
+                Triple(image, bytes, file.lastModified())
+            }
+
+            // Old snapshots could mark both truncated files as translated with matching size and mtime.
+            store.displayStatusCache.save(folder, originals.associate { (image, bytes, modified) ->
+                image.name to LibraryStatusCache.Entry(modified, bytes.size.toLong(), true)
+            })
+            val snapshot = File(folder.parentFile, "cache").listFiles()!!.single()
+            snapshot.writeText(JSONObject(snapshot.readText()).put("version", 1).toString())
+
+            val preview = loader.loadContent(folder) as FolderContent.Images
+            assertTrue(preview.items.none { it.statusLoaded })
+            loader.refreshContent(folder, preview) {}
+            val cached = loader.loadContent(folder) as FolderContent.Images
+            assertEquals(modes.size, cached.items.size)
+            assertTrue(cached.items.all { it.statusLoaded && !it.translated })
+            for ((image, bytes, modified) in originals) {
+                assertNull(store.load(image))
+                val file = store.translationFileFor(image)
+                assertArrayEquals(bytes, file.readBytes())
+                assertEquals(modified, file.lastModified())
+            }
         }
     }
 

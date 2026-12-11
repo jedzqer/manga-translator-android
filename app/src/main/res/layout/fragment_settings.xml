@@ -42,14 +42,6 @@
                 android:text="@string/settings_group_api_title"
                 android:textAppearance="@style/Widget.MangaTranslator.CardTitle" />
 
-            <TextView
-                android:id="@+id/api_url_hint_text"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="@string/api_settings_note_openai"
-                android:textAppearance="@style/Widget.MangaTranslator.BodyMuted" />
-
             <Button
                 android:id="@+id/local_network_permission_button"
                 android:layout_width="match_parent"
@@ -58,156 +50,23 @@
                 android:visibility="gone"
                 android:text="@string/local_network_permission_button" />
 
-            <com.google.android.material.textfield.TextInputLayout
-                android:id="@+id/api_url_layout"
-                style="@style/Widget.MangaTranslator.Input"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:hint="@string/api_url_hint">
-
-                <com.google.android.material.textfield.TextInputEditText
-                    style="@style/Widget.MangaTranslator.EditText"
-                    android:id="@+id/api_url_input"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:inputType="textUri" />
-            </com.google.android.material.textfield.TextInputLayout>
-
             <Button
-                android:id="@+id/api_format_button"
+                android:id="@+id/ai_catalog_button"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:layout_marginStart="2dp"
                 android:layout_marginEnd="2dp"
-                android:text="@string/api_format_button" />
-
-            <com.google.android.material.textfield.TextInputLayout
-                android:id="@+id/api_key_layout"
-                style="@style/Widget.MangaTranslator.Input"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:hint="@string/api_key_hint">
-
-                <com.google.android.material.textfield.TextInputEditText
-                    style="@style/Widget.MangaTranslator.EditText"
-                    android:id="@+id/api_key_input"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:inputType="textPassword" />
-            </com.google.android.material.textfield.TextInputLayout>
-
-            <com.google.android.material.textfield.TextInputLayout
-                android:id="@+id/model_name_layout"
-                style="@style/Widget.MangaTranslator.Input"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:hint="@string/model_name_hint">
-
-                <com.google.android.material.textfield.TextInputEditText
-                    style="@style/Widget.MangaTranslator.EditText"
-                    android:id="@+id/model_name_input"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:inputType="text" />
-            </com.google.android.material.textfield.TextInputLayout>
-
-            <com.google.android.material.textfield.TextInputLayout
-                android:id="@+id/api_timeout_layout"
-                style="@style/Widget.MangaTranslator.Input"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:hint="@string/api_timeout_hint">
-
-                <com.google.android.material.textfield.TextInputEditText
-                    style="@style/Widget.MangaTranslator.EditText"
-                    android:id="@+id/api_timeout_input"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:inputType="number" />
-            </com.google.android.material.textfield.TextInputLayout>
-
-            <TextView
-                android:id="@+id/api_timeout_policy_description"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="@string/api_timeout_policy_description"
-                android:textAppearance="@style/Widget.MangaTranslator.BodyMuted" />
-
-            <com.google.android.material.textfield.TextInputLayout
-                android:id="@+id/api_retry_count_layout"
-                style="@style/Widget.MangaTranslator.Input"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:hint="@string/api_retry_count_hint">
-
-                <com.google.android.material.textfield.TextInputEditText
-                    style="@style/Widget.MangaTranslator.EditText"
-                    android:id="@+id/api_retry_count_input"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:inputType="number" />
-            </com.google.android.material.textfield.TextInputLayout>
+                android:text="@string/ai_catalog_button" />
 
             <Button
-                android:id="@+id/thinking_mode_button"
+                android:id="@+id/ai_roles_button"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:layout_marginStart="2dp"
                 android:layout_marginEnd="2dp"
-                android:text="@string/thinking_mode_title" />
-
-            <Button
-                android:id="@+id/fetch_models_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/fetch_models" />
-
-            <Button
-                android:id="@+id/thinking_length_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/thinking_length_button" />
-
-            <Button
-                android:id="@+id/model_context_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/model_context_title" />
-
-            <Button
-                android:id="@+id/ai_provider_profiles_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/ai_provider_profiles_button" />
-
-            <Button
-                android:id="@+id/llm_params_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/llm_params_button" />
+                android:text="@string/ai_roles_button" />
 
             <Button
                 android:id="@+id/custom_request_params_button"

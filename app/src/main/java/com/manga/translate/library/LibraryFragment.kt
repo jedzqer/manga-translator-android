@@ -54,6 +54,7 @@ import com.manga.translate.platform.ResourceWarningDialogs
 import com.manga.translate.platform.showWithScrollableMessage
 import com.manga.translate.reader.ReadingSessionViewModel
 import com.manga.translate.translation.FolderTranslationTaskFactory
+import com.manga.translate.storage.TranslationTaskPersistence
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -88,6 +89,7 @@ class LibraryFragment : Fragment() {
     private val settingsStore by lazy(LazyThreadSafetyMode.NONE) { appContainer.settingsStore }
     private val dialogs = LibraryDialogs()
 
+    private var stopObservingTypesetting: (() -> Unit)? = null
     private lateinit var preferencesGateway: LibraryPreferencesGateway
     private lateinit var importExportCoordinator: LibraryImportExportCoordinator
     private lateinit var selectionController: LibrarySelectionController
@@ -95,7 +97,11 @@ class LibraryFragment : Fragment() {
     private var importProgressDialog: AlertDialog? = null
 
     private val taskFactory by lazy(LazyThreadSafetyMode.NONE) {
-        FolderTranslationTaskFactory(repository, preferencesGateway, settingsStore)
+        FolderTranslationTaskFactory(repository, preferencesGateway, settingsStore) {
+            activity?.runOnUiThread {
+                context?.let { Toast.makeText(it, R.string.ai_vl_disabled, Toast.LENGTH_LONG).show() }
+            }
+        }
     }
 
     private val currentFolder get() = pageViewModel.state.value.folder
@@ -442,6 +448,9 @@ class LibraryFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         LibraryUiBridge.register(uiCallbacks)
         preferencesGateway = appContainer.libraryPreferencesGateway
+        stopObservingTypesetting = preferencesGateway.observeTypesettingChanges { folder ->
+            if (folder == currentFolder) updateFolderContentMode(folder)
+        }
         importExportCoordinator = LibraryImportExportCoordinator(
             context = requireContext(),
             repository = repository,
@@ -620,6 +629,12 @@ class LibraryFragment : Fragment() {
         }
         binding.folderVlDirectTranslateSwitch.setOnCheckedChangeListener { _, isChecked ->
             currentFolder?.let { folder ->
+                if (isChecked && settingsStore.visualTranslationModel() == null) {
+                    binding.folderVlDirectTranslateSwitch.isChecked = false
+                    preferencesGateway.setVlDirectTranslateEnabled(folder, false)
+                    Toast.makeText(requireContext(), R.string.ai_vl_disabled, Toast.LENGTH_LONG).show()
+                    return@setOnCheckedChangeListener
+                }
                 preferencesGateway.setVlDirectTranslateEnabled(folder, isChecked)
                 updateGlossaryProcessingSwitchState(folder)
                 updateVlFullVisualSwitchState(folder)
@@ -844,6 +859,8 @@ class LibraryFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        stopObservingTypesetting?.invoke()
+        stopObservingTypesetting = null
         persistCurrentFolderDetailScroll()
         importProgressDialog?.dismiss()
         importProgressDialog = null
@@ -1614,36 +1631,13 @@ class LibraryFragment : Fragment() {
         val folder = currentFolder ?: return
         if (preferencesGateway.isTypesettingEnabled(folder)) {
             preferencesGateway.setTypesettingEnabled(folder, false)
-            updateFolderContentMode(folder)
             return
         }
-        val dialog = AlertDialog.Builder(requireContext())
-            .setMessage(R.string.typeset_rebuilding)
-            .setNegativeButton(android.R.string.cancel, null)
-            .create()
-        val job = viewLifecycleOwner.lifecycleScope.launch {
-            try {
-                val prepared = appContainer.folderTypesetter.prepare(folder) { page, total ->
-                    withContext(Dispatchers.Main) { dialog.setMessage(getString(R.string.typeset_progress, page, total)) }
-                }
-                if (prepared) preferencesGateway.setTypesettingEnabled(folder, true)
-                else Toast.makeText(requireContext(), R.string.typeset_empty, Toast.LENGTH_LONG).show()
-                if (currentFolder == folder) updateFolderContentMode(folder)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                AppLogger.log("Typesetting", "Folder preparation failed", e)
-                Toast.makeText(requireContext(), R.string.typeset_failed, Toast.LENGTH_LONG).show()
-            } catch (e: LinkageError) {
-                AppLogger.log("Typesetting", "Native runtime unavailable", e)
-                Toast.makeText(requireContext(), R.string.typeset_failed, Toast.LENGTH_LONG).show()
-            } finally {
-                dialog.dismiss()
-            }
-        }
-        dialog.setOnCancelListener { job.cancel() }
-        dialog.show()
-        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener { dialog.cancel() }
+        val title = getString(R.string.folder_typeset)
+        TranslationKeepAliveService.startTranslationTask(
+            requireContext(), TranslationTaskPersistence.forTypesetting(folder),
+            title = title, message = title, content = getString(R.string.typeset_rebuilding)
+        )
     }
 
     private fun translateFolder() {

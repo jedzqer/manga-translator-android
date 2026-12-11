@@ -8,7 +8,7 @@ Na biblioteca, toque em **+**, crie uma pasta e adicione as imagens. Se o capít
 
 ## 2. Conecte o modelo
 
-No painel do provedor, copie a URL da API, a chave e o identificador exato do modelo. Nas configurações do aplicativo, selecione o formato do serviço e preencha esses campos. Toque em **Buscar lista de modelos** para escolher um modelo disponível. Se a lista estiver vazia, confira a chave e a URL. Alguns serviços exigem que você digite o identificador manualmente.
+No painel do provedor, copie a URL da API, a chave e o identificador exato do modelo. Em **Configuração de IA**, salve o provedor com seu formato, URL e chave. Adicione o ID do modelo e confirme os recursos preenchidos pelo Models.dev. Em **Escolher modelos de tradução**, selecione o modelo principal e, se desejar, um modelo visual separado. Toque em **Buscar lista de modelos** para escolher um modelo disponível. Se a lista estiver vazia, confira a chave e a URL. Alguns serviços exigem que você digite o identificador manualmente.
 
 Para Chat compatível com OpenAI, o aplicativo acrescenta `/chat/completions` à URL base. Para OpenAI Responses, acrescenta `/responses`. Inclua `/v1` se o provedor exigir. Por exemplo, a URL base da DeepSeek é `https://api.deepseek.com/v1`. Para acessar um servidor na rede local no Android 17 ou superior, conceda a permissão de rede local nas configurações.
 
@@ -27,8 +27,8 @@ No leitor, arraste um balão para corrigir sua posição. Se faltar uma fala, ab
 ## Qualidade, custo e processamento dos capítulos
 
 - **Economia.** Use OCR local e um modelo de texto. O aplicativo envia apenas o texto reconhecido. Se a fonte for difícil de ler, ative a complementação de baixa intensidade em **Configurações de OCR**. As regiões com baixa confiança vão para a API. Em páginas longas, o aplicativo divide os pedidos por trecho da imagem.
-- **OCR por API.** Desative o OCR local para reconhecer todas as regiões online. Escolha um modelo que aceite imagens e Chat compatível com OpenAI. Campos vazios de URL, chave ou modelo herdam o valor correspondente da API principal. O uso de OCR por API para seleções manuais tem um controle separado. O tempo limite do OCR vai de 30 a 1200 segundos.
-- **Tradução visual.** O modelo principal traduz diretamente da imagem numerada. Envie a ilustração inteira para dar contexto à cena ou só as regiões de texto sobre fundo branco. Esse modo e a tradução rápida de texto completo são mutuamente exclusivos.
+- **OCR por API.** Desative o OCR local para reconhecer todas as regiões online. Em **Escolher modelo de OCR**, selecione um modelo salvo que aceite imagens. A conexão usa as configurações do provedor desse modelo. O uso de OCR por API para seleções manuais tem um controle separado. O tempo limite do provedor vai de 30 a 1200 segundos.
+- **Tradução visual.** O modelo visual selecionado traduz diretamente da imagem numerada. Envie a ilustração inteira para dar contexto à cena ou só as regiões de texto sobre fundo branco. Esse modo e a tradução rápida de texto completo são mutuamente exclusivos.
 - **Texto completo.** Para cada grupo de páginas, o aplicativo reconhece as falas, extrai os nomes e atualiza a sinopse antes de traduzir. A sinopse, de até 6.000 caracteres, é salva por idioma de destino. Nos modos comum e visual, você pode desativar a inclusão de termos no glossário. Os termos já registrados continuam disponíveis como contexto.
 - **Webtoons.** Escolha a rolagem contínua nas configurações de leitura da pasta. O aplicativo procura balões cortados na junção entre páginas vizinhas e reúne os trechos para a tradução. Os capítulos de uma coleção compartilham os ajustes de leitura e estilo.
 

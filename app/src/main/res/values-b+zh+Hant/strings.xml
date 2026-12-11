@@ -51,7 +51,7 @@
     <string name="api_settings_note_openai_responses">例如 https://api.openai.com/v1；自動補全 /responses。</string>
     <string name="api_settings_note_gemini">範例 URL：https://generativelanguage.googleapis.com/v1beta</string>
     <string name="api_url_required">請先填寫 API 位址</string>
-    <string name="missing_api_settings">請先在設定中填寫 API 位址與 Key</string>
+    <string name="missing_api_settings">在「AI 配置」中新增模型，再選擇主翻譯 AI。</string>
     <string name="missing_translate_api_settings">請先在設定中填寫 API 位址、Key 與模型名稱</string>
 
     <!-- Settings / Display -->
@@ -253,8 +253,8 @@
     <string name="ocr_api_timeout_hint">OCR API 逾時 (秒, 30–1200)</string>
     <string name="ocr_api_concurrency_hint">API OCR 並行數 (1–50)</string>
     <string name="ocr_settings_note_local">使用內建模型辨識文字，自動匹配語言。辨識俄語需關閉此項並設定 OCR API。</string>
-    <string name="ocr_settings_note_api">使用 OpenAI 相容 OCR 介面辨識文字；地址、API Key 或模型留空時會重用主 API 的對應設定。</string>
-    <string name="missing_ocr_api_settings">請先在主 API 或 OCR 設定中填寫 API 位址、Key 與模型名稱</string>
+    <string name="ocr_settings_note_api">API OCR 使用所選視覺模型及其供應商的連線設定。</string>
+    <string name="missing_ocr_api_settings">請在 OCR 設定中選擇支援視覺輸入的模型。</string>
     <string name="llm_params_invalid">參數格式有誤，已忽略無效項</string>
     <string name="llm_params_note">留空使用模型預設</string>
     <string name="thinking_length_button">思考長度</string>
@@ -350,7 +350,7 @@
     <string name="floating_capture_not_ready">螢幕擷取未就緒，請重新啟動懸浮窗翻譯。</string>
     <string name="floating_detect_failed">識別失敗，請重試。</string>
     <string name="floating_translate_timeout">翻譯逾時，請重試。</string>
-    <string name="floating_vl_model_required">目前懸浮窗直翻需要 VL 模型。請在懸浮窗翻譯設定中改用支援影像輸入的模型，或關閉該開關。</string>
+    <string name="floating_vl_model_required">懸浮窗 VL 翻譯需要支援影像輸入的模型。請在「設定目前翻譯主 AI」中選擇視覺模型。</string>
     <string name="floating_service_channel">懸浮窗識別</string>
     <string name="floating_service_title">懸浮窗識別執行中</string>
     <string name="floating_service_message">依照你設定的手勢操作懸浮球</string>
@@ -377,9 +377,11 @@
     <string name="folder_export">匯出漫畫</string>
     <string name="folder_typeset">一鍵嵌字</string>
     <string name="folder_typeset_disable">關閉嵌字</string>
+    <string name="typeset_done">嵌字完成</string>
     <string name="typeset_rebuilding">正在重建嵌字覆蓋層…</string>
     <string name="typeset_progress">正在嵌字（第 %1$d / %2$d 頁）</string>
     <string name="typeset_empty">目前資料夾沒有可嵌字的文字。</string>
+    <string name="typeset_no_result">找到文字，但這次沒能嵌字。</string>
     <string name="typeset_failed">嵌字失敗，請重試。</string>
     <string name="folder_translate">一鍵翻譯</string>
     <string name="folder_read">開始閱讀</string>
@@ -743,4 +745,25 @@
     <string name="custom_prompt_pack_hint">ZIP 包包含目前語言的所有模式（含草稿）。匯入成功後立即覆寫並儲存目前語言的全部模式。</string>
     <string name="custom_prompt_pack_imported">已匯入並儲存目前語言的所有模式提示詞</string>
     <string name="custom_prompt_pack_error">提示詞包操作失敗。請檢查檔案權限；ZIP 根目錄須包含全部 7 個模式的 JSON 檔案，不可重複或包含其他檔案，每個檔案不得超過 256 KiB，並須符合對應模式的提示詞協定。</string>
+    <string name="ai_catalog_button">AI 配置</string>
+    <string name="ai_roles_button">設定目前翻譯主 AI</string>
+    <string name="ai_ocr_model">選擇 OCR 模型</string>
+    <string name="ai_no_visual">暫無支援視覺輸入的模型</string>
+    <string name="ai_main_model">主翻譯 AI</string>
+    <string name="ai_vl_model">VL 翻譯 AI</string>
+    <string name="ai_follow_main">跟隨主翻譯 AI</string>
+    <string name="ai_new_provider">新增 API 供應商</string>
+    <string name="ai_switch_provider">切換供應商</string>
+    <string name="ai_delete_provider">刪除 %1$s 及其下的 %2$d 個模型？</string>
+    <string name="ai_vision">視覺輸入</string>
+    <string name="ai_reasoning">思考能力</string>
+    <string name="ai_efforts">支援的思考程度</string>
+    <string name="ai_effort">使用的思考程度</string>
+    <string name="ai_supported">支援</string>
+    <string name="ai_unsupported">不支援</string>
+    <string name="ai_vl_disabled">已關閉 VL 翻譯。請選擇支援視覺的翻譯模型，或在 AI 配置中修改模型的視覺能力。</string>
+    <string name="ai_invalid_value">請輸入有效值</string>
+    <string name="ai_none">尚未選擇模型</string>
+    <string name="ai_lookup">正在查詢 Models.dev…</string>
+    <string name="ai_missing_metadata">未找到明確的模型資訊，請手動設定。</string>
 </resources>

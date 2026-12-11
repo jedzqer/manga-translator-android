@@ -6,13 +6,17 @@ import org.json.JSONObject
 
 /** Rebuildable display hints only. Never used to decide whether to translate a page. */
 internal class LibraryStatusCache(private val directory: File?) {
+    private companion object {
+        const val VERSION = 2
+    }
+
     data class Entry(val modified: Long, val size: Long, val translated: Boolean)
 
     fun load(folder: File): Map<String, Entry> = runCatching {
         val file = fileFor(folder) ?: return emptyMap()
         if (!file.isFile) return emptyMap()
         val json = JSONObject(file.readText())
-        if (json.optInt("version") != 1) return emptyMap()
+        if (json.optInt("version") != VERSION) return emptyMap()
         val pages = json.getJSONObject("pages")
         buildMap {
             for (name in pages.keys()) {
@@ -31,7 +35,7 @@ internal class LibraryStatusCache(private val directory: File?) {
                 pages.put(name, JSONObject().put("modified", entry.modified)
                     .put("size", entry.size).put("translated", entry.translated))
             }
-            writeFileAtomically(file, JSONObject().put("version", 1).put("pages", pages).toString())
+            writeFileAtomically(file, JSONObject().put("version", VERSION).put("pages", pages).toString())
         }
     }
 

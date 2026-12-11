@@ -45,7 +45,7 @@
     <string name="api_settings_note_openai_responses">E.g. https://api.openai.com/v1; /responses is added automatically.</string>
     <string name="api_settings_note_gemini">Example URL: https://generativelanguage.googleapis.com/v1beta</string>
     <string name="api_url_required">Please fill in the API address first</string>
-    <string name="missing_api_settings">Please fill in the API address and Key in the settings first</string>
+    <string name="missing_api_settings">Add a model in AI configuration, then choose the main translation model.</string>
     <string name="missing_translate_api_settings">Please fill in the API address, Key and model name in the settings first</string>
     <string name="text_layout_horizontal">Prefer horizontal text in manga</string>
     <string name="bubble_vertical_text">Prefer vertical bubble text</string>
@@ -240,8 +240,8 @@
     <string name="ocr_api_timeout_hint">OCR API timeout (seconds, 30–1200)</string>
     <string name="ocr_api_concurrency_hint">API OCR Concurrency number (1–50)</string>
     <string name="ocr_settings_note_local">Uses built-in models to recognize text, selected automatically for the language. For Russian, turn this off and configure the OCR API.</string>
-    <string name="ocr_settings_note_api">Uses an OpenAI-compatible OCR API to recognize text. Leave the URL, API Key or model blank to reuse the corresponding main API setting.</string>
-    <string name="missing_ocr_api_settings">Please fill in the API address, Key and model name in the main API or OCR settings first</string>
+    <string name="ocr_settings_note_api">API OCR uses the selected vision model and its provider settings.</string>
+    <string name="missing_ocr_api_settings">Choose an image-capable model in OCR settings.</string>
     <string name="llm_params_invalid">The parameter format is incorrect, invalid items have been ignored</string>
     <string name="llm_params_note">Leave blank for model defaults</string>
     <string name="thinking_length_button">Thinking length</string>
@@ -333,7 +333,7 @@
     <string name="floating_capture_not_ready">Screen capture is not ready, please restart floating window translation.</string>
     <string name="floating_detect_failed">Recognition failed, please try again.</string>
     <string name="floating_translate_timeout">Translation timed out, please try again.</string>
-    <string name="floating_vl_model_required">Currently, the VL model is required for direct scrolling of floating windows. Please switch to a model that supports image input in the floating window translation settings, or turn off this switch.</string>
+    <string name="floating_vl_model_required">Floating VL translation requires a model that accepts images. Select a vision model under Choose translation models.</string>
     <string name="floating_service_channel">Floating window recognition</string>
     <string name="floating_service_title">Floating window recognition is running</string>
     <string name="floating_service_message">Operate the floating ball according to the gestures you set</string>
@@ -358,9 +358,11 @@
     <string name="folder_export">Export Manga</string>
     <string name="folder_typeset">Typeset folder</string>
     <string name="folder_typeset_disable">Turn off typesetting</string>
+    <string name="typeset_done">Typesetting complete</string>
     <string name="typeset_rebuilding">Rebuilding typesetting overlay…</string>
     <string name="typeset_progress">Typesetting page %1$d of %2$d…</string>
     <string name="typeset_empty">This folder has no text to typeset.</string>
+    <string name="typeset_no_result">Text was found, but typesetting produced no result.</string>
     <string name="typeset_failed">Typesetting failed. Please try again.</string>
     <string name="folder_translate">Translate</string>
     <string name="folder_read">Start Reading</string>
@@ -705,4 +707,25 @@ Communication and feedback group: %2$s</string>
     <string name="custom_prompt_pack_hint">The ZIP includes all modes for the current language, including drafts. Importing immediately replaces and saves all modes for the current language.</string>
     <string name="custom_prompt_pack_imported">Imported and saved prompts for all modes in the current language</string>
     <string name="custom_prompt_pack_error">Prompt pack operation failed. Check file permissions. The ZIP root must contain the JSON files for all 7 modes, with no duplicates or extra files. Each file must be at most 256 KiB and follow the prompt format for its mode.</string>
+    <string name="ai_catalog_button">AI configuration</string>
+    <string name="ai_roles_button">Choose translation models</string>
+    <string name="ai_ocr_model">Choose OCR model</string>
+    <string name="ai_no_visual">No models with image input configured</string>
+    <string name="ai_main_model">Main translation model</string>
+    <string name="ai_vl_model">Visual translation model</string>
+    <string name="ai_follow_main">Use main translation model</string>
+    <string name="ai_new_provider">Add API provider</string>
+    <string name="ai_switch_provider">Switch provider</string>
+    <string name="ai_delete_provider">Delete %1$s and its %2$d models?</string>
+    <string name="ai_vision">Image input</string>
+    <string name="ai_reasoning">Reasoning support</string>
+    <string name="ai_efforts">Supported reasoning levels</string>
+    <string name="ai_effort">Reasoning level</string>
+    <string name="ai_supported">Supported</string>
+    <string name="ai_unsupported">Unsupported</string>
+    <string name="ai_vl_disabled">Visual translation was turned off. Choose a model with image input or update its capabilities in AI configuration.</string>
+    <string name="ai_invalid_value">Enter a valid value</string>
+    <string name="ai_none">No model selected</string>
+    <string name="ai_lookup">Checking Models.dev…</string>
+    <string name="ai_missing_metadata">Model information unavailable. Set the capabilities manually.</string>
 </resources>

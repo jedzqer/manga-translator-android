@@ -276,7 +276,6 @@ class FolderTranslationBehaviorTest {
                     )
                 ).let { it.copy(metadata = it.metadata.copy(status = PageTranslationStatus.PARTIAL)) }
                 store.save(image, base)
-                f.settings.saveApiTimeoutSeconds(30)
                 val entered = CountDownLatch(1)
                 val release = CountDownLatch(1)
                 f.dispatch { payload ->
@@ -518,6 +517,7 @@ class FolderTranslationBehaviorTest {
         init {
             context.getSharedPreferences("manga_translate_settings", Context.MODE_PRIVATE).edit().clear().commit()
             settings.saveAppLanguage(AppLanguage.SIMPLIFIED_CHINESE)
+            settings.saveApiTimeoutSeconds(30)
             settings.saveApiRetryCount(0)
             settings.saveMaxConcurrency(concurrency)
             settings.saveTranslationBatchPages(batchSize)
@@ -536,7 +536,7 @@ class FolderTranslationBehaviorTest {
                     image.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
                     container.ocrStore.save(image, PageOcrResult(image, 100, 100,
                         listOf(OcrBubble(0, RectF(10f, 10f, 90f, 90f), "source_$index")), cacheMode,
-                        OcrMetadata(cacheMode = cacheMode, language = TranslationLanguage.JA_TO_ZH.name, engineModel = "api:ocr-test|masked-tiles-v1")))
+                        OcrMetadata(cacheMode = cacheMode, language = TranslationLanguage.JA_TO_ZH.name, engineModel = "api:${settings.loadResolvedOcrApiSettings().cacheIdentity()}|masked-tiles-v1")))
                 }
             } finally { bitmap.recycle() }
             container.glossaryStore.save(folder, mapOf("existing" to "保留"), targetKey)

@@ -41,6 +41,7 @@ class TranslationStore(displayCacheDirectory: File? = null) {
         if (!file.isFile) return false
         try {
             android.util.JsonReader(file.bufferedReader()).use { reader ->
+                var translated: Boolean? = null
                 reader.beginObject()
                 while (reader.hasNext()) {
                     if (reader.nextName() != "metadata" || reader.peek() != android.util.JsonToken.BEGIN_OBJECT) {
@@ -61,10 +62,14 @@ class TranslationStore(displayCacheDirectory: File? = null) {
                         }
                     }
                     reader.endObject()
-                    if (mode == TranslationMetadata.MODE_MANUAL) return true
-                    if (status != PageTranslationStatus.UNKNOWN) return status == PageTranslationStatus.SUCCESS
-                    break
+                    translated = when {
+                        mode == TranslationMetadata.MODE_MANUAL -> true
+                        status == PageTranslationStatus.UNKNOWN -> null
+                        else -> status == PageTranslationStatus.SUCCESS
+                    }
                 }
+                reader.endObject()
+                translated?.let { return it }
             }
         } catch (_: Exception) {
             // The full reader also handles permissive legacy JSON and reports malformed files.

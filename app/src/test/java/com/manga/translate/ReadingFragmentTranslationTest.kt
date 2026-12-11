@@ -44,6 +44,43 @@ class ReadingFragmentTranslationTest {
     @get:Rule val temporaryFolder = TemporaryFolder()
 
     @Test
+    fun `open reader follows folder typesetting and waits for moved bubble repair`() {
+        withEditingFragment { fragment, _, image ->
+            val container = fragment.requireContext().appContainer
+            val binding = getField(fragment, "_binding") as FragmentReadingBinding
+            val overlay = binding.translationOverlay
+            overlay.setSourceImageFile(image)
+            val enabled = overlay.javaClass.getDeclaredField("typesetting").apply { isAccessible = true }
+            val folder = requireNotNull(image.parentFile)
+            assertEquals(false, enabled.getBoolean(overlay))
+            container.libraryPreferencesGateway.setTypesettingEnabled(folder, true)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(enabled.getBoolean(overlay))
+
+            val overlays = container.typesetOverlays
+            val preparation = overlays.javaClass.getDeclaredField("preparation").apply {
+                isAccessible = true
+            }.get(overlays) as Mutex
+            assertTrue(preparation.tryLock())
+            try {
+                val original = manualResult(image)
+                val moved = original.bubbles.single().copy(rect = RectF(16f, 18f, 86f, 88f))
+                setField(fragment, "currentTranslation", original.copy(bubbles = listOf(moved)))
+                invoke(fragment, "toggleEditMode")
+                awaitMain { org.robolectric.shadows.ShadowDialog.getLatestDialog()?.isShowing == true }
+                assertTrue(getField(fragment, "isEditMode") as Boolean)
+            } finally {
+                preparation.unlock()
+            }
+            awaitMain { !(getField(fragment, "isEditMode") as Boolean) }
+            assertEquals(false, org.robolectric.shadows.ShadowDialog.getLatestDialog().isShowing)
+            container.libraryPreferencesGateway.setTypesettingEnabled(folder, false)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(false, enabled.getBoolean(overlay))
+        }
+    }
+
+    @Test
     fun `confirm saves dragged manual bubble on a legacy page with an empty image name`() {
         withEditingFragment { fragment, store, image ->
             val binding = getField(fragment, "_binding") as FragmentReadingBinding

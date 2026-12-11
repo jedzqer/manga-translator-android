@@ -46,7 +46,7 @@
     <string name="api_settings_note_openai_responses">Например, https://api.openai.com/v1; /responses добавляется автоматически.</string>
     <string name="api_settings_note_gemini">Пример URL: https://generativelanguage.googleapis.com/v1beta</string>
     <string name="api_url_required">Пожалуйста, сначала заполните адрес API</string>
-    <string name="missing_api_settings">Пожалуйста, сначала введите адрес API и Key в настройках.</string>
+    <string name="missing_api_settings">Добавьте модель в настройках ИИ и выберите основную модель перевода.</string>
     <string name="missing_translate_api_settings">Пожалуйста, сначала введите адрес API, Key и название модели в настройках.</string>
     <string name="text_layout_horizontal">Предпочитать горизонтальный текст в манге</string>
     <string name="bubble_vertical_text">Предпочитать вертикальный текст в репликах</string>
@@ -241,8 +241,8 @@
     <string name="ocr_api_timeout_hint">OCR API таймаут (секунды, 30–1200)</string>
     <string name="ocr_api_concurrency_hint">API OCR Номер параллелизма (1–50)</string>
     <string name="ocr_settings_note_local">Распознаёт текст встроенными моделями, автоматически выбирая их по языку. Для русского языка отключите эту опцию и настройте API OCR.</string>
-    <string name="ocr_settings_note_api">Распознаёт текст через API OCR, совместимый с OpenAI. Оставьте адрес, ключ или модель пустыми, чтобы использовать соответствующие настройки основной API.</string>
-    <string name="missing_ocr_api_settings">Сначала введите адрес API, Key и название модели в основных настройках API или настройках OCR.</string>
+    <string name="ocr_settings_note_api">Для OCR через API используются выбранная модель с поддержкой изображений и настройки её поставщика.</string>
+    <string name="missing_ocr_api_settings">Выберите модель с поддержкой изображений в настройках OCR.</string>
     <string name="llm_params_invalid">Неверный формат параметра, недопустимые элементы проигнорированы.</string>
     <string name="llm_params_note">Пустое поле использует настройку модели</string>
     <string name="thinking_length_button">Длина мышления</string>
@@ -334,7 +334,7 @@
     <string name="floating_capture_not_ready">Снимок экрана не готов, перезапустите перевод плавающего окна.</string>
     <string name="floating_detect_failed">Не удалось распознать, попробуйте еще раз.</string>
     <string name="floating_translate_timeout">Время перевода истекло, попробуйте еще раз.</string>
-    <string name="floating_vl_model_required">В настоящее время модель VL требуется для прямой прокрутки плавающих окон. Пожалуйста, переключитесь на модель, которая поддерживает ввод изображений в настройках перевода плавающего окна, или отключите этот переключатель.</string>
+    <string name="floating_vl_model_required">Для визуального перевода в плавающем окне нужна модель с поддержкой изображений. Укажите её в разделе «Выбор моделей перевода».</string>
     <string name="floating_service_channel">Распознавание плавающего окна</string>
     <string name="floating_service_title">Распознавание плавающего окна запущено</string>
     <string name="floating_service_message">Управляйте плавающим шаром в соответствии с заданными вами жестами.</string>
@@ -359,9 +359,11 @@
     <string name="folder_export">Экспортировать мангу</string>
     <string name="folder_typeset">Вписать текст</string>
     <string name="folder_typeset_disable">Отключить вёрстку</string>
+    <string name="typeset_done">Вёрстка завершена</string>
     <string name="typeset_rebuilding">Обновление слоя с текстом…</string>
     <string name="typeset_progress">Вёрстка страницы %1$d из %2$d…</string>
     <string name="typeset_empty">В этой папке нет текста для вёрстки.</string>
+    <string name="typeset_no_result">Текст найден, но вёрстка не дала результата.</string>
     <string name="typeset_failed">Не удалось выполнить вёрстку. Попробуйте ещё раз.</string>
     <string name="folder_translate">Перевести</string>
     <string name="folder_read">Начать чтение</string>
@@ -706,4 +708,25 @@
     <string name="custom_prompt_pack_hint">ZIP содержит все режимы текущего языка, включая черновики. Импорт сразу заменяет и сохраняет промпты всех режимов текущего языка.</string>
     <string name="custom_prompt_pack_imported">Промпты всех режимов текущего языка импортированы и сохранены</string>
     <string name="custom_prompt_pack_error">Не удалось обработать пакет промптов. Проверьте права доступа. В корне ZIP должны быть JSON-файлы всех 7 режимов без повторов и лишних файлов. Размер каждого файла — не более 256 КиБ; содержимое должно соответствовать формату промпта своего режима.</string>
+    <string name="ai_catalog_button">Настройки ИИ</string>
+    <string name="ai_roles_button">Выбор моделей перевода</string>
+    <string name="ai_ocr_model">Выбрать модель OCR</string>
+    <string name="ai_no_visual">Нет моделей с поддержкой изображений</string>
+    <string name="ai_main_model">Основная модель перевода</string>
+    <string name="ai_vl_model">Модель перевода по изображениям</string>
+    <string name="ai_follow_main">Использовать основную модель перевода</string>
+    <string name="ai_new_provider">Добавить поставщика API</string>
+    <string name="ai_switch_provider">Сменить поставщика</string>
+    <string name="ai_delete_provider">Удалить %1$s и его модели (%2$d)?</string>
+    <string name="ai_vision">Ввод изображений</string>
+    <string name="ai_reasoning">Поддержка рассуждений</string>
+    <string name="ai_efforts">Поддерживаемые уровни рассуждений</string>
+    <string name="ai_effort">Уровень рассуждений</string>
+    <string name="ai_supported">Поддерживается</string>
+    <string name="ai_unsupported">Не поддерживается</string>
+    <string name="ai_vl_disabled">Перевод по изображениям отключён. Выберите модель с поддержкой изображений или измените её возможности в настройках ИИ.</string>
+    <string name="ai_invalid_value">Введите допустимое значение</string>
+    <string name="ai_none">Модель не выбрана</string>
+    <string name="ai_lookup">Поиск в Models.dev…</string>
+    <string name="ai_missing_metadata">Нет сведений о модели. Укажите её возможности вручную.</string>
 </resources>

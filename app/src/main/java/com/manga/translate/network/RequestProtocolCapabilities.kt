@@ -1,5 +1,6 @@
 package com.manga.translate.network
 
+import com.manga.translate.model.ThinkingLength
 import com.manga.translate.model.ApiFormat
 import com.manga.translate.settings.ApiSettings
 import java.net.URI
@@ -17,6 +18,28 @@ internal class RequestProtocolCapabilities private constructor(
     val trustedTextInputUsage: Boolean = false
 ) {
     enum class GeminiThinking { LEGACY, BUDGET_PRO, BUDGET_FLASH, LEVEL_PRO, LEVEL_FLASH }
+
+    val supportsNamedEffort get() = geminiThinking !in setOf(GeminiThinking.BUDGET_PRO, GeminiThinking.BUDGET_FLASH)
+    val supportsThinkingBudget get() = chatGatewayThinking || format == ApiFormat.GEMINI &&
+        geminiThinking !in setOf(GeminiThinking.LEVEL_PRO, GeminiThinking.LEVEL_FLASH)
+    val supportsThinkingOff get() = chatGatewayThinking || format == ApiFormat.GEMINI &&
+        geminiThinking in setOf(GeminiThinking.LEGACY, GeminiThinking.BUDGET_FLASH) ||
+        format == ApiFormat.OPENAI_RESPONSES && efforts?.contains("none") != false
+
+    /** Older profiles used the length selector for protocols with named reasoning levels. */
+    fun legacyEffort(length: ThinkingLength): String? = when {
+        format == ApiFormat.OPENAI_RESPONSES -> {
+            val effort = if (length == ThinkingLength.AUTO) "medium" else length.prefValue
+            effort.takeIf { efforts?.contains(it) != false }
+        }
+        geminiThinking == GeminiThinking.LEVEL_PRO || geminiThinking == GeminiThinking.LEVEL_FLASH -> when (length) {
+            ThinkingLength.AUTO -> null
+            ThinkingLength.LOW -> "low"
+            ThinkingLength.MEDIUM -> "medium".takeIf { geminiThinking == GeminiThinking.LEVEL_FLASH }
+            ThinkingLength.HIGH, ThinkingLength.XHIGH -> "high"
+        }
+        else -> null
+    }
 
     fun outputConfig(payload: JSONObject): JSONObject? =
         if (format == ApiFormat.GEMINI) payload.optJSONObject("generationConfig") else payload
@@ -65,7 +88,6 @@ internal class RequestProtocolCapabilities private constructor(
                         trustedUsage = official, trustedTextInputUsage = official)
                 }
                 ApiFormat.GEMINI -> {
-                    // The actual URL can fix a model regardless of the profile's model picker value.
                     val endpointModel = path?.let { Regex("^/(v1|v1beta)/models/([^/]+):generateContent$")
                         .matchEntire(it)?.groupValues?.get(2) }
                     val selected = model.removePrefix("/").removePrefix("models/")

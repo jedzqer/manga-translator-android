@@ -4,7 +4,6 @@ import android.content.Context
 import com.manga.translate.di.appContainer
 import android.graphics.Bitmap
 import com.manga.translate.model.ApiFormat
-import com.manga.translate.model.ThinkingLength
 import com.manga.translate.platform.ImageEncodingUtils
 import com.manga.translate.platform.PromptAssetResolver
 import com.manga.translate.settings.ApiSettings
@@ -31,7 +30,8 @@ internal class PayloadBuilder(
     class RequestParameters(
         val protocol: RequestProtocolCapabilities,
         val llm: LlmParameterSettings,
-        val custom: List<CustomRequestParameter>
+        val custom: List<CustomRequestParameter>,
+        val legacyThinkingLength: Boolean
     )
 
     fun requestParameters(settings: ApiSettings): RequestParameters {
@@ -45,7 +45,7 @@ internal class PayloadBuilder(
             throw LlmRequestException(LlmErrorCode.CustomParamInvalidValue, RequestProtocolCapabilities.CHAT_OUTPUT_OVERRIDE)
         }
         return RequestParameters(RequestProtocolCapabilities.resolve(settings, field),
-            settingsStore.loadLlmParameters(), custom)
+            settingsStore.loadLlmParameters(settings), custom, settingsStore.aiCatalog.existing() == null)
     }
 
     fun buildPayload(
@@ -104,44 +104,17 @@ internal class PayloadBuilder(
             config.batchPrompt +
                 "\nIDs: " + requestedIds.joinToString(", ")
         }
-        val userContent = JSONArray()
-            .put(
-                JSONObject()
-                    .put("type", "text")
-                    .put("text", userInstruction)
-            )
-            .put(
-                JSONObject()
-                    .put("type", "image_url")
-                    .put(
-                        "image_url",
-                        JSONObject().put("url", EncodedImageData(imageBase64, dataUri = true))
-                    )
-            )
-        val messages = JSONArray()
-        if (config.systemPrompt.isNotBlank()) {
-            messages.put(
-                JSONObject()
-                    .put("role", "system")
-                    .put("content", config.systemPrompt)
-            )
+        val prompt = if (requestedIds == null) config else config.copy(exampleMessages = emptyList())
+        val images = listOf(imageBase64)
+        return when (ocrSettings.format) {
+            ApiFormat.OPENAI_COMPATIBLE -> buildOpenAiImageTranslationPayload(prompt, ocrSettings.modelName, images, userInstruction)
+            ApiFormat.OPENAI_RESPONSES -> buildOpenAiResponsesImageTranslationPayload(prompt, ocrSettings.modelName, images, userInstruction)
+            ApiFormat.GEMINI -> buildGeminiImageTranslationPayload(prompt, images, userInstruction)
+        }.also { payload ->
+            val api = ApiSettings(ocrSettings.apiUrl, ocrSettings.apiKey, ocrSettings.modelName,
+                ocrSettings.format, ocrSettings.providerId)
+            applyRequestParameters(payload, requestParameters(api), useJsonPayload = false)
         }
-        for (message in if (requestedIds == null) config.exampleMessages else emptyList()) {
-            messages.put(
-                JSONObject()
-                    .put("role", message.role)
-                    .put("content", message.content)
-            )
-        }
-        messages.put(
-            JSONObject()
-                .put("role", "user")
-                .put("content", userContent)
-        )
-        val payload = JSONObject()
-            .put("model", ocrSettings.modelName)
-            .put("messages", messages)
-        return payload
     }
 
     fun buildImageTranslationPayload(
@@ -413,11 +386,12 @@ internal class PayloadBuilder(
                 llm.topK?.let { payload.put("top_k", it) }
                 llm.frequencyPenalty?.let { payload.put("frequency_penalty", it) }
                 llm.presencePenalty?.let { payload.put("presence_penalty", it) }
+                if (llm.enableThinking != false) llm.effort?.let { payload.put("reasoning_effort", it) }
                 if (protocol.chatGatewayThinking) applyOpenAiThinkingParams(payload, llm)
             }
         }
         applyCustomRequestParameters(payload, protocol.format, parameters.custom)
-        if (protocol.format == ApiFormat.OPENAI_RESPONSES) applyOpenAiResponsesThinkingParams(payload, llm, protocol)
+        if (protocol.format == ApiFormat.OPENAI_RESPONSES) applyOpenAiResponsesThinkingParams(payload, llm, protocol, parameters.legacyThinkingLength)
     }
 
     private fun buildGeminiImageTranslationPayload(
@@ -482,7 +456,7 @@ internal class PayloadBuilder(
     }
 
     private fun customParameters(settings: ApiSettings): List<CustomRequestParameter> =
-        if (settings.providerId.ifBlank { PRIMARY_PROVIDER_ID } == PRIMARY_PROVIDER_ID)
+        settingsStore.providerFor(settings)?.custom ?: if (settings.providerId.ifBlank { PRIMARY_PROVIDER_ID } == PRIMARY_PROVIDER_ID)
             settingsStore.loadCustomRequestParameters() else emptyList()
 
     private fun applyCustomRequestParameters(payload: JSONObject, format: ApiFormat, parameters: List<CustomRequestParameter>) {
@@ -538,7 +512,7 @@ internal class PayloadBuilder(
     }
 
     private fun applyOpenAiResponsesThinkingParams(
-        payload: JSONObject, llmParams: LlmParameterSettings, protocol: RequestProtocolCapabilities
+        payload: JSONObject, llmParams: LlmParameterSettings, protocol: RequestProtocolCapabilities, legacyThinkingLength: Boolean
     ) {
         if (payload.has("reasoning")) {
             val custom = payload.optJSONObject("reasoning")?.opt("effort")
@@ -549,16 +523,11 @@ internal class PayloadBuilder(
             }
             return
         }
-        val effort = when (llmParams.enableThinking) {
-            false -> "none"
-            true -> when (llmParams.thinkingLength) {
-                ThinkingLength.AUTO -> ThinkingLength.MEDIUM.prefValue
-                else -> llmParams.thinkingLength.prefValue
-            }
-            null -> null
-        }
-        effort?.takeIf { protocol.efforts?.contains(it) != false }
-            ?.let { payload.put("reasoning", JSONObject().put("effort", it)) }
+        val effort = if (llmParams.enableThinking == false) {
+            "none".takeIf { protocol.efforts?.contains(it) != false }
+        } else llmParams.effort ?: protocol.legacyEffort(llmParams.thinkingLength)
+            .takeIf { legacyThinkingLength && llmParams.enableThinking == true }
+        effort?.let { payload.put("reasoning", JSONObject().put("effort", it)) }
     }
 
     private fun buildGeminiContents(config: LlmPromptConfig, userParts: JSONArray): JSONArray {
@@ -620,20 +589,18 @@ internal class PayloadBuilder(
         val thinking = when (parameters.protocol.geminiThinking) {
             RequestProtocolCapabilities.GeminiThinking.LEVEL_PRO,
             RequestProtocolCapabilities.GeminiThinking.LEVEL_FLASH -> {
-                val pro = parameters.protocol.geminiThinking == RequestProtocolCapabilities.GeminiThinking.LEVEL_PRO
-                val level = when (llmParams.enableThinking) {
-                    false -> if (pro) "LOW" else "MINIMAL"
-                    true -> when (llmParams.thinkingLength) {
-                        ThinkingLength.AUTO -> null
-                        ThinkingLength.LOW -> "LOW"
-                        ThinkingLength.MEDIUM -> if (pro) null else "MEDIUM"
-                        ThinkingLength.HIGH, ThinkingLength.XHIGH -> "HIGH"
-                    }
-                    null -> null
-                }
-                level?.let { JSONObject().put("thinkingLevel", it) }
+                val level = if (llmParams.enableThinking == false) {
+                    if (parameters.protocol.geminiThinking == RequestProtocolCapabilities.GeminiThinking.LEVEL_PRO) "low" else "minimal"
+                } else llmParams.effort ?: parameters.protocol.legacyEffort(llmParams.thinkingLength)
+                    .takeIf { parameters.legacyThinkingLength && llmParams.enableThinking == true }
+                level?.let { JSONObject().put("thinkingLevel", it.uppercase()) }
             }
             else -> {
+                if (parameters.protocol.geminiThinking == RequestProtocolCapabilities.GeminiThinking.LEGACY &&
+                    llmParams.effort != null && llmParams.enableThinking != false) {
+                    config.put("thinkingConfig", JSONObject().put("thinkingLevel", llmParams.effort.uppercase()))
+                    return config
+                }
                 val budget = when (llmParams.enableThinking) {
                     true -> llmParams.thinkingLength.geminiThinkingBudget()
                     false -> if (parameters.protocol.geminiThinking == RequestProtocolCapabilities.GeminiThinking.BUDGET_PRO) 128 else 0

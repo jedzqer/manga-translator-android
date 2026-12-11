@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
 import com.manga.translate.platform.AppLogger
+import com.manga.translate.settings.AiModelCatalogStore
 import com.manga.translate.settings.SettingsStore
 import java.io.File
 import java.io.FileInputStream
@@ -114,6 +115,18 @@ class AppBackupManager internal constructor(
             require(json.optString("format") == BACKUP_FORMAT &&
                 json.optInt("version", -1) == BACKUP_VERSION) { "Unsupported backup format" }
 
+            val preferences = listOf(SettingsStore.PREFS_NAME, "library_prefs", ReadingProgressStore.PREFS_NAME)
+                .mapNotNull { name ->
+                    val file = File(staging, "preferences/$name.json")
+                    if (file.isFile) name to JSONObject(file.readText()) else null
+                }.toMap()
+            val values = preferences[SettingsStore.PREFS_NAME]?.getJSONObject("values")
+            if (values?.has(AiModelCatalogStore.KEY) == true) {
+                val entry = values.getJSONObject(AiModelCatalogStore.KEY)
+                require(entry.opt("type") == "string")
+                AiModelCatalogStore.readCatalog(requireNotNull(entry.opt("value") as? String))
+            }
+
             var mangaCount = 0
             val stagedManga = File(staging, MANGA_LIBRARY_ROOT)
             if (stagedManga.isDirectory) {
@@ -133,12 +146,9 @@ class AppBackupManager internal constructor(
                 }
             }
             var preferenceCount = 0
-            listOf(SettingsStore.PREFS_NAME, "library_prefs", ReadingProgressStore.PREFS_NAME).forEach { name ->
-                val file = File(staging, "preferences/$name.json")
-                if (file.isFile) {
-                    importPreferences(context.getSharedPreferences(name, Context.MODE_PRIVATE), JSONObject(file.readText()))
-                    preferenceCount++
-                }
+            preferences.forEach { (name, root) ->
+                importPreferences(context.getSharedPreferences(name, Context.MODE_PRIVATE), root)
+                preferenceCount++
             }
             val profiles = File(staging, "files/${SettingsStore.AI_PROVIDER_PROFILES_FILE_NAME}")
             if (profiles.isFile) {
@@ -185,8 +195,7 @@ class AppBackupManager internal constructor(
 
     private fun importPreferences(prefs: SharedPreferences, root: JSONObject) {
         val values = root.optJSONObject("values") ?: return
-        prefs.edit().clear().commit()
-        val editor = prefs.edit()
+        val editor = prefs.edit().clear()
         values.keys().forEach { key ->
             val item = values.optJSONObject(key) ?: return@forEach
             when (item.optString("type")) {

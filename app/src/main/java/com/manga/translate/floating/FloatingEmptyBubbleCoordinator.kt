@@ -42,19 +42,20 @@ internal class FloatingEmptyBubbleCoordinator(
             return@withContext FloatingEmptyBubbleOutcome(baseTranslation)
         }
 
-        val client = llmClient
         val floatingSettings = settingsStore.loadFloatingTranslateApiSettings()
         val floatingApiSettings = settingsStore.loadResolvedFloatingTranslateApiSettings()
-        val useVlDirectTranslate =
-            floatingSettings.useVlDirectTranslate && client.isConfigured(floatingApiSettings)
-
-        val updatedBubbles = if (useVlDirectTranslate) {
+        val visualApi = if (floatingSettings.useVlDirectTranslate) settingsStore.visualTranslationModel() else null
+        if (floatingSettings.useVlDirectTranslate && visualApi == null) {
+            settingsStore.saveFloatingTranslateApiSettings(floatingSettings.copy(useVlDirectTranslate = false))
+            return@withContext FloatingEmptyBubbleOutcome(baseTranslation, requiresVlModel = true)
+        }
+        val updatedBubbles = if (visualApi != null) {
             val outcome = translateBubbleImages(
                 bitmap = bitmap,
                 bubbles = targets,
-                timeoutMs = timeoutMs,
-                retryCount = retryCount,
-                apiSettings = floatingApiSettings,
+                timeoutMs = settingsStore.timeoutMs(visualApi),
+                retryCount = settingsStore.retries(visualApi),
+                apiSettings = visualApi,
                 promptAsset = floatVlPromptAsset,
                 language = language,
                 concurrency = floatingSettings.aiApiConcurrencyLimit,

@@ -48,6 +48,9 @@ import com.manga.translate.platform.AppLogger
 import com.manga.translate.platform.LockedWebtoonLinearLayoutManager
 import com.manga.translate.platform.showModelErrorDialog
 import com.manga.translate.rendering.BubbleShapePaths
+import com.manga.translate.rendering.TypesetRegion
+import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -1063,7 +1066,8 @@ class ReadingFragment : Fragment() {
 
     private fun finishEditing() {
         if (finishEditJob?.isActive == true) return
-        val imagePath = currentImageFile?.absolutePath ?: return
+        val image = currentImageFile ?: return
+        val imagePath = image.absolutePath
         val editSession = editModeSnapshotBubbles
         finishEditJob = viewLifecycleOwner.lifecycleScope.launch {
             try {
@@ -1076,6 +1080,10 @@ class ReadingFragment : Fragment() {
                         currentImageFile?.absolutePath != imagePath) return@launch
                     // Edits and drags made while disk IO was pending need their own save.
                     if (currentTranslation !== snapshot || currentOverlayOffsets().isNotEmpty()) continue
+                    if (snapshot != null) {
+                        rebuildEditedTypesetting(image, editSession.orEmpty(), snapshot)
+                        if (!isEditMode || editModeSnapshotBubbles !== editSession || currentImageFile != image) return@launch
+                    }
                     setEditMode(false)
                     processEmptyBubbles()
                     if (folderReadingMode == FolderReadingMode.WEBTOON_SCROLL) clearWebtoonEditSession()
@@ -1085,6 +1093,46 @@ class ReadingFragment : Fragment() {
                 finishEditJob = null
             }
         }
+    }
+
+    private suspend fun rebuildEditedTypesetting(image: File, before: List<BubbleTranslation>, page: TranslationResult) {
+        val folder = image.parentFile ?: return
+        if (!appContainer.libraryPreferencesGateway.isTypesettingEnabled(folder)) return
+        val settings = settingsStore.loadNormalBubbleRenderSettings()
+        val images = readingSessionViewModel.state.value.images
+        val index = if (folderReadingMode == FolderReadingMode.WEBTOON_SCROLL) images.indexOf(image) else -1
+        val next = if (index >= 0) images.getOrNull(index + 1) else null
+        val originals = before.associateBy { it.id }
+        val changed = page.bubbles.mapNotNull { bubble ->
+            val original = originals[bubble.id]
+            if (original != null && original.rect == bubble.rect && original.text == bubble.text &&
+                original.source == bubble.source && original.maskContour.contentEquals(bubble.maskContour)) return@mapNotNull null
+            TypesetRegion.from(bubble, page.width, page.height, settings, next = next)
+        }
+        if (changed.isEmpty()) return
+        val dialog = AlertDialog.Builder(requireContext()).setMessage(R.string.typeset_rebuilding)
+            .setCancelable(false).show()
+        try {
+            var missing = false
+            for (region in changed) {
+                val patch = appContainer.typesetOverlays.patch(image, region)
+                if (patch == null) missing = true else patch.bitmap?.recycle()
+            }
+            if (missing) Toast.makeText(requireContext(), R.string.typeset_no_result, Toast.LENGTH_LONG).show()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            reportTypesettingFailure(e)
+        } catch (e: LinkageError) {
+            reportTypesettingFailure(e)
+        } finally {
+            dialog.dismiss()
+        }
+    }
+
+    private fun reportTypesettingFailure(error: Throwable) {
+        AppLogger.log("Typesetting", "Could not update edited page", error)
+        Toast.makeText(requireContext(), R.string.typeset_failed, Toast.LENGTH_LONG).show()
     }
 
     private fun toggleEditMode() {
@@ -2009,6 +2057,8 @@ class ReadingFragment : Fragment() {
                         return@launch
                     }
                     if (currentImageFile?.absolutePath == imageFile.absolutePath) {
+                        rebuildEditedTypesetting(imageFile, current.bubbles, outcome.updatedTranslation)
+                        if (currentImageFile != imageFile || currentTranslation !== current) return@launch
                         currentTranslation = outcome.updatedTranslation
                         if (folderReadingMode == FolderReadingMode.WEBTOON_SCROLL) {
                             webtoonAdapter.notifyTranslationChanged(imageFile.absolutePath)

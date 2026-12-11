@@ -45,7 +45,7 @@
     <string name="api_settings_note_openai_responses">Ex.: https://api.openai.com/v1; /responses é acrescentado automaticamente.</string>
     <string name="api_settings_note_gemini">URL de exemplo: https://generativelanguage.googleapis.com/v1beta</string>
     <string name="api_url_required">Preencha primeiro o endereço da API</string>
-    <string name="missing_api_settings">Preencha primeiro o endereço da API e a chave nas configurações</string>
+    <string name="missing_api_settings">Adicione um modelo em Configuração de IA e selecione o modelo principal de tradução.</string>
     <string name="missing_translate_api_settings">Preencha primeiro o endereço da API, a chave e o nome do modelo nas configurações</string>
     <string name="text_layout_horizontal">Preferir texto horizontal no mangá</string>
     <string name="bubble_vertical_text">Preferir texto vertical nos balões</string>
@@ -240,8 +240,8 @@
     <string name="ocr_api_timeout_hint">Tempo limite da API de OCR (segundos, 30–1200)</string>
     <string name="ocr_api_concurrency_hint">Simultaneidade do OCR via API (1–50)</string>
     <string name="ocr_settings_note_local">Usa modelos integrados para reconhecer texto, selecionados conforme o idioma. Para russo, desative esta opção e configure a API de OCR.</string>
-    <string name="ocr_settings_note_api">Usa uma API de OCR compatível com OpenAI para reconhecer texto. Deixe a URL, a chave ou o modelo em branco para reutilizar a configuração correspondente da API principal.</string>
-    <string name="missing_ocr_api_settings">Preencha primeiro o endereço da API, a chave e o nome do modelo nas configurações da API principal ou de OCR</string>
+    <string name="ocr_settings_note_api">O OCR por API usa o modelo visual selecionado e a conexão do provedor.</string>
+    <string name="missing_ocr_api_settings">Escolha um modelo com suporte a imagens nas configurações de OCR.</string>
     <string name="llm_params_invalid">O formato do parâmetro é inválido; os itens inválidos foram ignorados</string>
     <string name="llm_params_note">Deixe em branco para usar o padrão do modelo</string>
     <string name="thinking_length_button">Extensão do raciocínio</string>
@@ -333,7 +333,7 @@
     <string name="floating_capture_not_ready">A captura de tela não está pronta; reinicie a tradução flutuante.</string>
     <string name="floating_detect_failed">Falha no reconhecimento; tente novamente.</string>
     <string name="floating_translate_timeout">A tradução excedeu o tempo limite; tente novamente.</string>
-    <string name="floating_vl_model_required">Atualmente, a tradução direta da janela flutuante exige o modelo VL. Alterne para um modelo que aceite entrada de imagem nas configurações da tradução flutuante ou desative esta opção.</string>
+    <string name="floating_vl_model_required">A tradução visual na janela flutuante requer um modelo que aceite imagens. Selecione um modelo visual em Escolher modelos de tradução.</string>
     <string name="floating_service_channel">Reconhecimento da janela flutuante</string>
     <string name="floating_service_title">Reconhecimento da janela flutuante em execução</string>
     <string name="floating_service_message">Opere a bola flutuante conforme os gestos que você definiu</string>
@@ -358,9 +358,11 @@
     <string name="folder_export">Exportar quadrinhos</string>
     <string name="folder_typeset">Aplicar letreiramento</string>
     <string name="folder_typeset_disable">Desativar letreiramento</string>
+    <string name="typeset_done">Diagramação concluída</string>
     <string name="typeset_rebuilding">Recriando a camada de letreiramento…</string>
     <string name="typeset_progress">Aplicando letreiramento à página %1$d de %2$d…</string>
     <string name="typeset_empty">Esta pasta não tem texto para letreiramento.</string>
+    <string name="typeset_no_result">Texto encontrado, mas o letreiramento não gerou resultado.</string>
     <string name="typeset_failed">Falha no letreiramento. Tente novamente.</string>
     <string name="folder_translate">Traduzir</string>
     <string name="folder_read">Começar a ler</string>
@@ -705,4 +707,25 @@ Grupo de comunicação e feedback: %2$s</string>
     <string name="custom_prompt_pack_hint">O ZIP inclui todos os modos do idioma atual, incluindo rascunhos. A importação substitui e salva imediatamente todos os modos do idioma atual.</string>
     <string name="custom_prompt_pack_imported">Prompts de todos os modos do idioma atual importados e salvos</string>
     <string name="custom_prompt_pack_error">Falha na operação do pacote de prompts. Verifique as permissões do arquivo. A raiz do ZIP deve conter os arquivos JSON dos 7 modos, sem duplicatas ou arquivos extras. Cada arquivo deve ter no máximo 256 KiB e seguir o formato de prompt do respectivo modo.</string>
+    <string name="ai_catalog_button">Configuração de IA</string>
+    <string name="ai_roles_button">Escolher modelos de tradução</string>
+    <string name="ai_ocr_model">Escolher modelo de OCR</string>
+    <string name="ai_no_visual">Nenhum modelo com entrada de imagem configurado</string>
+    <string name="ai_main_model">Modelo principal de tradução</string>
+    <string name="ai_vl_model">Modelo de tradução visual</string>
+    <string name="ai_follow_main">Usar modelo principal de tradução</string>
+    <string name="ai_new_provider">Adicionar provedor de API</string>
+    <string name="ai_switch_provider">Trocar provedor</string>
+    <string name="ai_delete_provider">Excluir %1$s e seus %2$d modelos?</string>
+    <string name="ai_vision">Entrada de imagem</string>
+    <string name="ai_reasoning">Suporte a raciocínio</string>
+    <string name="ai_efforts">Níveis de raciocínio aceitos</string>
+    <string name="ai_effort">Nível de raciocínio</string>
+    <string name="ai_supported">Compatível</string>
+    <string name="ai_unsupported">Incompatível</string>
+    <string name="ai_vl_disabled">A tradução visual foi desativada. Escolha um modelo com entrada de imagem ou ajuste seus recursos na configuração de IA.</string>
+    <string name="ai_invalid_value">Insira um valor válido</string>
+    <string name="ai_none">Nenhum modelo selecionado</string>
+    <string name="ai_lookup">Consultando o Models.dev…</string>
+    <string name="ai_missing_metadata">Informações do modelo indisponíveis. Configure os recursos manualmente.</string>
 </resources>

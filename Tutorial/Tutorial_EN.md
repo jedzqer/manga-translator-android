@@ -35,14 +35,14 @@ The app requires your own API from an AI provider. If you do not have one yet, s
 
 > The app UI language determines the target language. Simplified Chinese, Traditional Chinese, English, Brazilian Portuguese, and Russian UIs translate into their respective languages.
 
-In **Settings**, enter the API details for your provider:
+Open **AI configuration** in Settings and tap the provider button.
 
 1. **API Format**: choose **OpenAI compatible**, **OpenAI Responses**, or **Gemini**, according to your provider’s interface.
 2. **API URL**: enter the provider's base URL. The app appends `/chat/completions` for **OpenAI compatible** and `/responses` for **OpenAI Responses** when needed. Complete endpoints are kept as entered. Both OpenAI formats append `/models` when fetching the model list; include `/v1` in the base URL if your provider requires it.
 3. **API Key**: paste the key generated in the provider dashboard. Keep it private.
 4. **Model name**: enter the exact model ID shown by the provider, or select one with **Get Model List** when available.
 
-Return to the library after saving the settings.
+After saving the provider, enter a model ID or fetch its model list. Review the vision, reasoning and context capabilities from Models.dev, then save the model. Tap its note to edit those capabilities. Open **Choose translation models** to select a main model, its active reasoning effort and an optional vision-language model.
 
 > Troubleshooting: if **Get Model List** fails, check the API URL, format, key, account access, and network. An authentication error usually means the key is invalid, revoked, or pasted with extra spaces; a model-not-found error means the model ID is mistyped or unavailable to your account. Resolve rate-limit, billing, or quota errors in the provider dashboard; reducing concurrency can help avoid repeated rate limits.
 
@@ -85,7 +85,7 @@ After translating, open the manga or chapter folder in the library and tap **Typ
 | Ordinary translation: local OCR, supplementation off | Only recognized text is sent to the translation model; usually the cheapest option | Good for clear lettering, regular layouts, and simple content. OCR mistakes affect the translation |
 | Ordinary translation + AI OCR supplementation | Regions with low confidence, incomplete or empty recognition, or recognition failures are grouped by page for batch OCR with white-background masks and ID annotations. Long images are requested by detection tile, followed by text translation. Cost depends on affected pages, tiles, and model pricing | Balances cost and recognition quality. It cannot catch every OCR mistake |
 | Full-text fast translation + API OCR | Completes API OCR, glossary extraction, and translation in windows; image-recognition requests and costs are higher | Usually the highest-quality combination overall. API OCR can reduce local-recognition errors, while full-text translation keeps character and place names consistent; suitable when final quality matters most |
-| Vision-language full-page translation | Sends annotated pages or long-image sections to the main vision model and skips OCR; usually costs more than local OCR plus text translation | Theoretically the fastest option. Actual speed depends on API response time, concurrency, and image processing; detection and model capabilities still limit results |
+| Vision-language full-page translation | Sends annotated pages or long-image sections to the selected vision model and skips OCR; usually costs more than local OCR plus text translation | Theoretically the fastest option. Actual speed depends on API response time, concurrency, and image processing; detection and model capabilities still limit results |
 | Vision-language translation + moderate page merging | Sends several pages and their sections together, increasing image usage and cost per request; still a higher-budget option | Can reduce request count and let the model use neighboring dialogue as context, but actual speed still depends on the API. Excessive merging can reduce quality or cause omissions |
 
 #### Suggested starting configurations
@@ -101,7 +101,7 @@ Full-text fast translation extracts and accumulates glossary terms in each proce
 
 In the manga library, AI OCR supplementation groups regions by page and recognizes them in batches using white-background masks and ID annotations. **It does not send a separate request for each bubble.** Several regions on a normal, single-tile page can be recognized in one request. Long images are sent by actual detection tile, so one page may require multiple requests.
 
-Both per-request and usage-based billing can be suitable. Compare the number of pages needing supplementation, long-image tile counts, the price per request, and image-input pricing. Medium and High review more regions and may increase the affected pages, tiles, and image usage; region count does not equal request count. OCR currently supports only the OpenAI-compatible chat API, and the model must accept images and recognize the source language.
+Both per-request and usage-based billing can be suitable. Compare the number of pages needing supplementation, long-image tile counts, the price per request, and image-input pricing. Medium and High review more regions and may increase the affected pages, tiles, and image usage; region count does not equal request count. Choose an OCR model that accepts images and recognizes the source language.
 
 #### Page merging for translation
 
@@ -122,7 +122,7 @@ Both per-request and usage-based billing can be suitable. Compare the number of 
 
 ### Folder translation options
 
-- **Vision-language full-page translation**: enable it in a folder to send annotated page content to the main image-capable model and skip OCR. Long images are sent in sections. It cannot be enabled together with **Full-text fast translation**.
+- **Vision-language full-page translation**: enable it in a folder to send annotated page content to the selected vision model (the main translation model by default) and skip OCR. Long images are sent in sections. It cannot be enabled together with **Full-text fast translation**.
 - **Full-text fast translation** automatically sizes processing windows based on memory, completing OCR, glossary extraction, and translation within each window and accumulating terms between batches. Window size does not limit the total pages in a chapter. The first batch needs glossary extraction before translation starts. Cross-page bubbles are handled in Webtoon Scroll only, not ordinary reading mode. A saved plot synopsis is also updated when translation continues, giving later windows context from earlier events without changing saved translations.
 - **Glossary Processing**: ordinary and vision-language full-page translation extract and add new terms when enabled. Existing terms take precedence to keep names consistent across later pages. When disabled, existing terms can still be used, but no new terms are saved. Full-text fast translation always enables glossary processing.
 - **VL full artwork**: applies to vision-language translation in the manga library. When enabled, the full artwork is preserved with ID annotations, allowing the model to use characters, actions, and scenes as context. When disabled, only bubble and text regions remain, with everything else filled white. Long images are still sent in detection tiles. This controls visual context, while **Translate bubbles only** below controls local OCR regions. Floating translation and API OCR continue to use white-background masks.
@@ -136,10 +136,9 @@ Open **OCR Settings** from Settings:
 
 - **Use local OCR** recognizes text offline with the bundled engines; AI translation still needs a network connection. For Russian, disable local OCR and configure an OCR API, or use vision-language full-page translation.
 - **AI OCR supplementation** selects problematic regions at Low, Medium, or High intensity when local OCR is enabled. In the manga library, these are grouped by page for batch API recognition; turning supplementation off uses local recognition only, while Medium and High increase requests. See the cost guidance above.
-- Disabling local OCR uses an online OCR API for all regions. Its URL, key, and model must be available; each blank field falls back to the corresponding main API setting.
-- OCR supports only the OpenAI-compatible chat API. Choose a model that accepts images and recognizes the source language.
+- Disabling local OCR uses an online OCR API for all regions. Use **Choose OCR model** to select a saved vision model. OCR uses its provider settings.
 - **Use API OCR for manually selected bubbles** is independent of supplementation and shared by the reader and floating window. When enabled, manual regions still generate OCR API requests even if supplementation is off.
-- Increase **OCR API timeout** when needed. The allowed range is 30 to 1200 seconds.
+- Adjust the API timeout in the OCR model’s provider settings when needed. The allowed range is 30 to 1200 seconds.
 
 ### Floating-Window Translation
 
@@ -197,7 +196,7 @@ To adjust floating translation text size, open Settings → **Floating Bubble Se
 
 ### Model context and text request budgets
 
-Open **Model context settings** in Settings to enter the current model’s maximum input, maximum output, and total context in tokens. These limits are saved separately for each provider, API URL, API format, and model, so switching providers or models loads the corresponding configuration.
+In **AI configuration**, tap a model and open its context settings to enter the current model’s maximum input, maximum output, and total context in tokens. These limits are saved separately for each provider, API URL, API format, and model, so switching providers or models loads the corresponding configuration.
 
 Leave a field blank if its limit is unknown. The service enforces its actual limits. Enter any known limits so the app can size batches before sending them. Input and output are independent maxima; prompts, source text, reserved output, and a safety margin must also fit within the total context.
 

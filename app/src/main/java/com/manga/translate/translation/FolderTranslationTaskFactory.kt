@@ -31,7 +31,8 @@ import java.io.File
 internal class FolderTranslationTaskFactory(
     private val repository: LibraryRepository,
     private val preferencesGateway: LibraryPreferencesGateway,
-    private val settingsStore: SettingsStore
+    private val settingsStore: SettingsStore,
+    private val onVlDisabled: () -> Unit = {}
 ) {
 
     fun buildFolderTask(folder: File, images: List<File>, force: Boolean): FolderTranslationTask {
@@ -41,14 +42,20 @@ internal class FolderTranslationTaskFactory(
             preferencesGateway.getTranslationLanguage(folder),
             useLocalOcr
         )
+        val requestedVl = preferencesGateway.isVlDirectTranslateEnabled(folder)
+        val useVl = requestedVl && settingsStore.visualTranslationModel() != null
+        if (requestedVl && !useVl) {
+            preferencesGateway.setVlDirectTranslateEnabled(folder, false)
+            onVlDisabled()
+        }
         return FolderTranslationTask(
             folder = folder,
             images = images,
             force = force,
             fullTranslate = preferencesGateway.isFullTranslateEnabled(folder),
             glossaryProcessingEnabled = preferencesGateway.isGlossaryProcessingEnabled(folder),
-            useVlDirectTranslate = preferencesGateway.isVlDirectTranslateEnabled(folder),
-            onlyTranslateBubbles = !preferencesGateway.isVlDirectTranslateEnabled(folder) &&
+            useVlDirectTranslate = useVl,
+            onlyTranslateBubbles = !useVl &&
                 ocrSettings.useLocalOcr &&
                 preferencesGateway.isOnlyTranslateBubblesEnabled(folder),
             language = language
