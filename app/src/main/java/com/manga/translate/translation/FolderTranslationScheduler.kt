@@ -20,7 +20,6 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 
 /** Schedules bounded AI requests, commits page results, and records failures. */
 internal class FolderTranslationScheduler(
@@ -62,12 +61,22 @@ internal class FolderTranslationScheduler(
                 onCountUpdated = onCountUpdated,
                 fullVisual = fullVisual,
                 useVlDirectTranslate = useVlDirectTranslate
-            ) { image, page, semaphore ->
-                if (useVlDirectTranslate) semaphore.withPermit {
-                    pageExecutor.executeVlPageTranslation(image, language, glossary, glossaryMutex, folder, glossaryProcessingEnabled, force, fullVisual)
-                } else pageExecutor.executeStandardPageWithModelErrorResolution(
+            ) { image, page, semaphore, requestException ->
+                if (useVlDirectTranslate) pageExecutor.executeGuardedTranslation(
+                    apiSemaphore = semaphore,
+                    execute = {
+                        requestException.get()?.let { throw it }
+                        pageExecutor.executeVlPageTranslation(
+                            image, language, glossary, glossaryMutex, folder,
+                            glossaryProcessingEnabled, force, fullVisual
+                        )
+                    },
+                    onSkipPage = { PageTranslationExecutionResult.Preserve(skipped = true) },
+                    shouldAbort = { requestException.get() != null }
+                ) else pageExecutor.executeStandardPageWithModelErrorResolution(
                     semaphore, folder, image, page, force, glossaryProcessingEnabled,
-                    language, onlyTranslateBubbles, glossary, glossaryMutex
+                    language, onlyTranslateBubbles, glossary, glossaryMutex,
+                    shouldAbort = { requestException.get() != null }
                 )
             }
         }
@@ -118,11 +127,20 @@ internal class FolderTranslationScheduler(
                 var failureMessage: String? = null
                 val execution = try {
                     if (useVlDirectTranslate) {
-                        apiSemaphore.withPermit {
-                            pageExecutor.executeVlPageTranslation(
-                                image, language, glossary, glossaryMutex, folder, glossaryProcessingEnabled, force, fullVisual
-                            )
-                        }
+                        // VL errors must reach the shared model-error dialog instead of
+                        // being converted into a silent failed page.
+                        pageExecutor.executeGuardedTranslation(
+                            apiSemaphore = apiSemaphore,
+                            execute = {
+                                requestException.get()?.let { throw it }
+                                pageExecutor.executeVlPageTranslation(
+                                    image, language, glossary, glossaryMutex, folder,
+                                    glossaryProcessingEnabled, force, fullVisual
+                                )
+                            },
+                            onSkipPage = { PageTranslationExecutionResult.Preserve(skipped = true) },
+                            shouldAbort = { requestException.get() != null }
+                        )
                     } else {
                         pageExecutor.executeStandardPageWithModelErrorResolution(
                             apiSemaphore = apiSemaphore,
@@ -134,7 +152,8 @@ internal class FolderTranslationScheduler(
                             language = language,
                             onlyTranslateBubbles = onlyTranslateBubbles,
                             glossary = glossary,
-                            glossaryMutex = glossaryMutex
+                            glossaryMutex = glossaryMutex,
+                            shouldAbort = { requestException.get() != null }
                         )
                     }
                 } catch (e: LlmRequestException) {
@@ -151,7 +170,9 @@ internal class FolderTranslationScheduler(
                     null
                 }
                 val pageFailed = resultCommitter.commit(
-                    folder, image, execution, failureMessage ?: requestException.get()?.message
+                    folder, image, abortSafeExecution(execution, requestException.get() != null),
+                    failureMessage ?: requestException.get()?.message,
+                    shouldAbort = { requestException.get() != null }
                 )
                 if (pageFailed) {
                     hasFailures.set(true)
@@ -189,10 +210,11 @@ internal class FolderTranslationScheduler(
                 glossary = glossary,
                 glossaryMutex = glossaryMutex,
                 onCountUpdated = onCountUpdated
-            ) { image, page, semaphore ->
+            ) { image, page, semaphore, requestException ->
                 pageExecutor.executeFullPageWithModelErrorResolution(
                     semaphore, folder, image, page, force, promptAsset, language,
-                    glossary, glossaryMutex
+                    glossary, glossaryMutex,
+                    shouldAbort = { requestException.get() != null }
                 )
             }
         }
@@ -240,7 +262,8 @@ internal class FolderTranslationScheduler(
                         promptAsset = promptAsset,
                         language = language,
                         glossary = glossary,
-                        glossaryMutex = glossaryMutex
+                        glossaryMutex = glossaryMutex,
+                        shouldAbort = { requestException.get() != null }
                     )
                 } catch (e: LlmRequestException) {
                     requestException.compareAndSet(null, e)
@@ -256,7 +279,9 @@ internal class FolderTranslationScheduler(
                     null
                 }
                 val pageFailed = resultCommitter.commit(
-                    folder, image, execution, failureMessage ?: requestException.get()?.message
+                    folder, image, abortSafeExecution(execution, requestException.get() != null),
+                    failureMessage ?: requestException.get()?.message,
+                    shouldAbort = { requestException.get() != null }
                 )
                 if (pageFailed) {
                     hasFailures.set(true)
@@ -286,7 +311,7 @@ internal class FolderTranslationScheduler(
         requestException: AtomicReference<LlmRequestException?> = AtomicReference(null),
         useVlDirectTranslate: Boolean = false,
         fullVisual: Boolean = false,
-        executeSinglePage: suspend (File, PageOcrResult?, Semaphore) -> PageTranslationExecutionResult
+        executeSinglePage: suspend (File, PageOcrResult?, Semaphore, AtomicReference<LlmRequestException?>) -> PageTranslationExecutionResult
     ): PageExecutionSummary {
         val semaphore = Semaphore(settingsStore.loadMaxConcurrency())
         val progressMutex = Mutex()
@@ -317,20 +342,33 @@ internal class FolderTranslationScheduler(
                         val prepared = preparedPages.getOrNull(index)
                         listOf(
                             if (prepared == null) PageTranslationExecutionResult.Failed else
-                                executeSinglePage(pages[index], prepared.ocrResult, semaphore)
+                                executeSinglePage(pages[index], prepared.ocrResult, semaphore, requestException)
                         )
                     } else if (useVlDirectTranslate) {
-                        semaphore.withPermit {
-                            requestException.get()?.let { throw it }
-                            val snapshot = glossaryLifecycle.snapshot(glossary, glossaryMutex)
-                            val outcomes = translationPipeline.translateImagesWithVl(
-                                indices.map { pages[it] }, language, snapshot, glossaryProcessingEnabled, fullVisual
-                            )
-                            if (outcomes != null && glossaryProcessingEnabled) {
-                                outcomes.forEach { glossaryLifecycle.mergeGlossary(glossary, it.glossaryUsed, glossaryMutex, folder) }
-                            }
-                            indices.indices.map { position ->
-                                val outcome = outcomes?.get(position)
+                        var skippedByUser = false
+                        val outcomes = pageExecutor.executeGuardedTranslation<List<FolderVlTranslateOutcome>?>(
+                            apiSemaphore = semaphore,
+                            execute = {
+                                requestException.get()?.let { throw it }
+                                val snapshot = glossaryLifecycle.snapshot(glossary, glossaryMutex)
+                                translationPipeline.translateImagesWithVl(
+                                    indices.map { pages[it] }, language, snapshot, glossaryProcessingEnabled, fullVisual
+                                )
+                            },
+                            onSkipPage = {
+                                skippedByUser = true
+                                null
+                            },
+                            shouldAbort = { requestException.get() != null }
+                        )
+                        if (outcomes != null && glossaryProcessingEnabled) {
+                            outcomes.forEach { glossaryLifecycle.mergeGlossary(glossary, it.glossaryUsed, glossaryMutex, folder) }
+                        }
+                        indices.indices.map { position ->
+                            if (skippedByUser) {
+                                PageTranslationExecutionResult.Preserve(skipped = true)
+                            } else {
+                                val outcome = outcomes?.getOrNull(position)
                                 if (outcome?.timedOut == true) throw LlmRequestException(LlmErrorCode.Timeout, pages[indices[position]].name)
                                 if (outcome?.requiresVlModel == true) throw LlmRequestException(LlmErrorCode.VlModelRequired, pages[indices[position]].name)
                                 outcome?.result?.let { PageTranslationExecutionResult.Replace(it) }
@@ -359,7 +397,8 @@ internal class FolderTranslationScheduler(
                             },
                             onSkipPage = {
                                 batch.map { page -> pageExecutor.skipImage(page, mode, promptAsset, language) }
-                            }
+                            },
+                            shouldAbort = { requestException.get() != null }
                         )
                     }
                 } catch (error: CancellationException) {
@@ -374,7 +413,13 @@ internal class FolderTranslationScheduler(
                     currentCoroutineContext().ensureActive()
                     val image = pages[index]
                     val execution = executions.getOrNull(position)
-                    val failed = resultCommitter.commit(folder, image, execution, failureMessage)
+                    // An abort may arrive after a skip result was prepared but before
+                    // it is committed; record that page as failed instead of SKIPPED.
+                    val committable = abortSafeExecution(execution, requestException.get() != null)
+                    val failed = resultCommitter.commit(
+                        folder, image, committable, failureMessage,
+                        shouldAbort = { requestException.get() != null }
+                    )
                     progressMutex.withLock {
                         if (failed) failedCount++
                         onCountUpdated(++processedCount, failedCount)
@@ -394,8 +439,25 @@ internal class FolderTranslationScheduler(
         folder: File,
         image: File,
         execution: PageTranslationExecutionResult?,
-        errorMessage: String?
-    ): Boolean = resultCommitter.commit(folder, image, execution, errorMessage)
+        errorMessage: String?,
+        shouldAbort: () -> Boolean = { false }
+    ): Boolean {
+        val committable = abortSafeExecution(execution, shouldAbort())
+        return resultCommitter.commit(folder, image, committable, errorMessage, shouldAbort)
+    }
+
+    /** An abort must not persist a page as skipped; report it as failed instead. */
+    private fun abortSafeExecution(
+        execution: PageTranslationExecutionResult?,
+        aborted: Boolean
+    ): PageTranslationExecutionResult? {
+        if (!aborted) return execution
+        return when {
+            execution is PageTranslationExecutionResult.SkipIfAbsent -> null
+            execution is PageTranslationExecutionResult.Preserve && execution.skipped -> null
+            else -> execution
+        }
+    }
 
     suspend fun markPageAborted(
         folder: File,

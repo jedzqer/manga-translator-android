@@ -111,11 +111,11 @@ class TranslationPageBatchTest {
     }
 
     @Test
-    fun `eight text pages cap the request timeout at fifteen minutes`() = runBlocking {
+    fun `eight text pages cap the request timeout at twenty minutes`() = runBlocking {
         settings.saveApiTimeoutSeconds(300)
         val pages = List(8) { page("cap-$it.jpg", listOf(bubble(0, "text-$it"))) }
         assertEquals(8, requireNotNull(translate(pages)).size)
-        assertEquals(900_000, gateway.timeout)
+        assertEquals(1_200_000, gateway.timeout)
         assertEquals(1, gateway.calls)
     }
 

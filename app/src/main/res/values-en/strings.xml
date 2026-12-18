@@ -664,7 +664,7 @@ Communication and feedback group: %2$s</string>
     <string name="custom_prompt_reset_confirm">Restore the built-in prompt for this mode? The saved customization will be removed.</string>
     <string name="custom_prompt_save">Save current mode</string>
     <string name="custom_prompt_saved">Prompt saved for this mode</string>
-    <string name="custom_prompt_error">Operation failed. Check file permissions and JSON: maximum 256 KiB; fields and types must match the built-in template, with no duplicate keys, extra fields or JSON comments. Examples require role and nonempty content; role must be system, user or assistant. Keep {{STYLE_HINT}}.</string>
+    <string name="custom_prompt_error">Operation failed. Check file permissions and JSON: maximum 256 KiB; fields and types must match the built-in template, with no duplicate keys, extra fields or JSON comments. Examples require role and nonempty content; role must be system, user or assistant. Keep {{STYLE_HINT}} and the {{TARGET_LANGUAGE}} target language variable.</string>
     <string-array name="custom_prompt_modes">
         <item>Standard translation</item>
         <item>Full-text translation</item>
@@ -728,4 +728,9 @@ Communication and feedback group: %2$s</string>
     <string name="ai_none">No model selected</string>
     <string name="ai_lookup">Checking Models.dev…</string>
     <string name="ai_missing_metadata">Model information unavailable. Set the capabilities manually.</string>
+    <string name="translation_target_language_button">Translation target language</string>
+    <string name="translation_target_language_button_format">Translation target language: %1$s</string>
+    <string name="translation_target_language_dialog_title">Set translation target language</string>
+    <string name="translation_target_language_hint">For example: Japanese, Brazilian Portuguese, French (Canada)</string>
+    <string name="translation_target_language_saved">Translation target language set to %1$s</string>
 </resources>

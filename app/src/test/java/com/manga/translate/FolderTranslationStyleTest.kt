@@ -10,6 +10,7 @@ import com.manga.translate.model.ApiFormat
 import com.manga.translate.network.PayloadBuilder
 import com.manga.translate.settings.ApiSettings
 import com.manga.translate.settings.SettingsStore
+import com.manga.translate.platform.PromptAssetResolver
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -234,8 +235,8 @@ class FolderTranslationStyleTest {
     fun `translation requests preserve the example messages shown in each bundled template`() {
         val textModes = listOf("llm_prompts", "llm_prompts_FullTrans", "float_llm_prompts")
         val imageModes = listOf("vl_bubble_prompts", "vl_page_prompts")
-        val locales = listOf("" to "zh-CN", "_en" to "en", "_hant" to "zh-TW",
-            "_pt_br" to "pt-BR", "_ru" to "ru")
+        val locales = listOf("" to "zh-CN", "_en" to "en", "" to "zh-TW",
+            "_en" to "pt-BR", "_en" to "ru")
         val input = """{"items":[{"id":0,"text":"PAGE_INPUT_SENTINEL"}]}"""
         for (mode in textModes + imageModes) for ((locale, language) in locales) {
             val localizedContext = context.createConfigurationContext(
@@ -273,7 +274,13 @@ class FolderTranslationStyleTest {
                     val content = if (format == ApiFormat.GEMINI) {
                         message.getJSONArray("parts").getJSONObject(0).getString("text")
                     } else message.getString("content")
-                    assertEquals(label, expected.getString("content").replace("{{STYLE_HINT}}", style), content)
+                    assertEquals(
+                        label,
+                        expected.getString("content")
+                            .replace("{{STYLE_HINT}}", style)
+                            .replace("{{TARGET_LANGUAGE}}", PromptAssetResolver.translationTargetDisplayName(localizedContext)),
+                        content
+                    )
                 }
                 val finalMessage = messages.getJSONObject(messages.length() - 1)
                 val finalText = when {
@@ -282,7 +289,15 @@ class FolderTranslationStyleTest {
                     else -> finalMessage.getString("content")
                 }
                 assertEquals(label, "user", finalMessage.getString("role"))
-                assertTrue(label, finalText.startsWith(template.getString("user_prompt_prefix")))
+                assertTrue(
+                    label,
+                    finalText.startsWith(
+                        template.getString("user_prompt_prefix").replace(
+                            "{{TARGET_LANGUAGE}}",
+                            PromptAssetResolver.translationTargetDisplayName(localizedContext)
+                        )
+                    )
+                )
                 if (mode in textModes) assertTrue(label, finalText.endsWith(input))
                 if (style.isNotEmpty()) assertFalse(label, finalText.contains(style))
             }

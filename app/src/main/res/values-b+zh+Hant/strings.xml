@@ -702,7 +702,7 @@
     <string name="custom_prompt_reset_confirm">確定還原目前模式的內建提示詞？已儲存的自訂內容將被移除。</string>
     <string name="custom_prompt_save">儲存目前模式</string>
     <string name="custom_prompt_saved">已儲存目前模式提示詞</string>
-    <string name="custom_prompt_error">操作失敗。請檢查檔案權限及 JSON：最大 256 KiB；欄位和型別須與內建範本一致，不得有重複鍵、額外欄位或非標準 JSON 註解；範例須包含 role 和非空 content，role 僅限 system、user、assistant；保留 {{STYLE_HINT}}。</string>
+    <string name="custom_prompt_error">操作失敗。請檢查檔案權限及 JSON：最大 256 KiB；欄位和型別須與內建範本一致，不得有重複鍵、額外欄位或非標準 JSON 註解；範例須包含 role 和非空 content，role 僅限 system、user、assistant；保留 {{STYLE_HINT}} 和 {{TARGET_LANGUAGE}} 目標語言變數。</string>
     <string-array name="custom_prompt_modes">
         <item>一般翻譯</item>
         <item>全文速譯</item>
@@ -766,4 +766,9 @@
     <string name="ai_none">尚未選擇模型</string>
     <string name="ai_lookup">正在查詢 Models.dev…</string>
     <string name="ai_missing_metadata">未找到明確的模型資訊，請手動設定。</string>
+    <string name="translation_target_language_button">翻譯目標語言</string>
+    <string name="translation_target_language_button_format">翻譯目標語言：%1$s</string>
+    <string name="translation_target_language_dialog_title">設定翻譯目標語言</string>
+    <string name="translation_target_language_hint">例如：日語、巴西葡萄牙語、French (Canada)</string>
+    <string name="translation_target_language_saved">翻譯目標語言已更新為 %1$s</string>
 </resources>

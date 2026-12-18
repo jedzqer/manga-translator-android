@@ -250,7 +250,7 @@ class FolderTranslationBehaviorTest {
                 assertEquals(PageTranslationStatus.PARTIAL, f.container.translationStore.load(image)?.metadata?.status)
                 f.images.drop(1).forEach { assertNotNull(f.container.translationStore.load(it)) }
                 assertNull(f.ui.error.get())
-                assertEquals(0, f.ui.modelErrors.get())
+                assertEquals(1, f.ui.modelErrors.get())
                 assertEquals(f.context.getString(R.string.translation_done), com.manga.translate.platform.GlobalTaskProgressStore.state.value.detail)
             }
         }
@@ -457,7 +457,7 @@ class FolderTranslationBehaviorTest {
             val executor = FolderPageTranslationExecutor(
                 f.pipeline, f.settings, f.container.libraryPreferencesGateway, f.ui,
                 f.container.createPendingBubbleRetranslator(), glossary
-            ) { error("Unexpected model error: $it") }
+            ) { message, _ -> error("Unexpected model error: $message") }
             val scheduler = FolderTranslationScheduler(
                 f.pipeline, f.settings, f.container.translationProgressStore, preparation, executor, glossary
             )

@@ -11,6 +11,7 @@ import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,6 +32,7 @@ import com.manga.translate.model.ReadingDisplayMode
 import com.manga.translate.model.ReadingPageAnimationMode
 import com.manga.translate.model.ThemeMode
 import com.manga.translate.platform.AppLogger
+import com.manga.translate.platform.PromptAssetResolver
 import com.manga.translate.rendering.BubbleFont
 import com.manga.translate.settings.CustomRequestParameter
 import com.manga.translate.settings.SettingsStore
@@ -366,6 +368,9 @@ class SettingsFragment : Fragment(), BackupOperationCancelHost, BackupExportOpti
         binding.translationStyleButton.setOnClickListener {
             showTranslationStyleDialog()
         }
+        binding.translationTargetLanguageButton.setOnClickListener {
+            showTranslationTargetLanguageDialog()
+        }
 
         binding.floatingTranslateSettingsButton.setOnClickListener {
             showFloatingTranslateSettingsDialog()
@@ -468,6 +473,7 @@ class SettingsFragment : Fragment(), BackupOperationCancelHost, BackupExportOpti
         updateTranslationRequestSettingsButton()
         binding.modelIoLoggingSwitch.isChecked = settingsStore.loadModelIoLogging()
         updateLanguageButton(settingsStore.loadAppLanguage())
+        updateTranslationTargetLanguageButton()
         updateThemeButton(settingsStore.loadThemeMode())
         updateReadingDisplayButton(settingsStore.loadReadingDisplayMode())
         updateReadingPageAnimationButton(settingsStore.loadReadingPageAnimationMode())
@@ -477,6 +483,40 @@ class SettingsFragment : Fragment(), BackupOperationCancelHost, BackupExportOpti
         updateNormalBubbleRenderSettingsButton()
         updateFloatingBubbleRenderSettingsButton()
         updateLocalNetworkPermissionVisibility()
+    }
+
+    private fun updateTranslationTargetLanguageButton() {
+        binding.translationTargetLanguageButton.text = getString(
+            R.string.translation_target_language_button_format,
+            PromptAssetResolver.translationTargetDisplayName(requireContext())
+        )
+    }
+
+    private fun showTranslationTargetLanguageDialog() {
+        val input = EditText(requireContext()).apply {
+            setSingleLine(true)
+            hint = getString(R.string.translation_target_language_hint)
+            setText(PromptAssetResolver.translationTargetDisplayName(requireContext()))
+            setSelection(text.length)
+            setPadding(48, 24, 48, 8)
+        }
+        AlertDialog.Builder(requireContext())
+            .setTitle(R.string.translation_target_language_dialog_title)
+            .setView(input)
+            .setNegativeButton(R.string.resource_cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val language = input.text.toString().trim()
+                if (language.isNotEmpty()) {
+                    PromptAssetResolver.saveTranslationTargetLanguage(requireContext(), language)
+                    updateTranslationTargetLanguageButton()
+                    Toast.makeText(
+                        requireContext(),
+                        getString(R.string.translation_target_language_saved, language),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            .show()
     }
 
     internal fun updateNormalBubbleRenderSettingsButton() {

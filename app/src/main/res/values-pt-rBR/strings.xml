@@ -664,7 +664,7 @@ Grupo de comunicação e feedback: %2$s</string>
     <string name="custom_prompt_reset_confirm">Restaurar o prompt integrado deste modo? A personalização salva será removida.</string>
     <string name="custom_prompt_save">Salvar modo atual</string>
     <string name="custom_prompt_saved">Prompt salvo para este modo</string>
-    <string name="custom_prompt_error">Falha na operação. Verifique as permissões do arquivo e o JSON: máximo de 256 KiB; campos e tipos devem corresponder ao modelo integrado, sem chaves duplicadas, campos extras ou comentários JSON. Os exemplos exigem role e content não vazio; role deve ser system, user ou assistant. Mantenha {{STYLE_HINT}}.</string>
+    <string name="custom_prompt_error">Falha na operação. Verifique as permissões do arquivo e o JSON: máximo de 256 KiB; campos e tipos devem corresponder ao modelo integrado, sem chaves duplicadas, campos extras ou comentários JSON. Os exemplos exigem role e content não vazio; role deve ser system, user ou assistant. Mantenha {{STYLE_HINT}} e a variável de idioma de destino {{TARGET_LANGUAGE}}.</string>
     <string-array name="custom_prompt_modes">
         <item>Tradução padrão</item>
         <item>Tradução integral</item>
@@ -728,4 +728,9 @@ Grupo de comunicação e feedback: %2$s</string>
     <string name="ai_none">Nenhum modelo selecionado</string>
     <string name="ai_lookup">Consultando o Models.dev…</string>
     <string name="ai_missing_metadata">Informações do modelo indisponíveis. Configure os recursos manualmente.</string>
+    <string name="translation_target_language_button">Idioma de destino da tradução</string>
+    <string name="translation_target_language_button_format">Idioma de destino: %1$s</string>
+    <string name="translation_target_language_dialog_title">Definir idioma de destino</string>
+    <string name="translation_target_language_hint">Por exemplo: japonês, português brasileiro, francês (Canadá)</string>
+    <string name="translation_target_language_saved">Idioma de destino definido como %1$s</string>
 </resources>

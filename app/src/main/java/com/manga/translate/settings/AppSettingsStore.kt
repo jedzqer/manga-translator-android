@@ -39,6 +39,15 @@ internal class AppSettingsStore(
         return ThemeMode.fromPref(saved)
     }
 
+    fun loadTranslationTargetLanguage(): String? = storage.prefs
+        .getString(SettingsStore.KEY_TRANSLATION_TARGET_LANGUAGE, null)?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun saveTranslationTargetLanguage(language: String) {
+        storage.editSettings(setOf(SettingsStore.KEY_TRANSLATION_TARGET_LANGUAGE)) {
+            putString(SettingsStore.KEY_TRANSLATION_TARGET_LANGUAGE, language.trim())
+        }
+    }
+
     fun loadAppLanguage(): AppLanguage {
         val saved = storage.prefs.getString(
             SettingsStore.KEY_APP_LANGUAGE,

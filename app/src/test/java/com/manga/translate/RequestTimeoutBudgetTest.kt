@@ -9,9 +9,9 @@ class RequestTimeoutBudgetTest {
     @Test
     fun `page extension and retries are capped without integer overflow`() {
         assertEquals(120_000, RequestTimeoutPolicy.callTimeoutMs(60_000, 2))
-        assertEquals(900_000, RequestTimeoutPolicy.callTimeoutMs(300_000, 8))
-        assertEquals(900_000, RequestTimeoutPolicy.callTimeoutMs(Int.MAX_VALUE, Int.MAX_VALUE))
-        assertEquals(1_200_000L, RequestTimeoutPolicy.totalTimeoutMs(900_000, 3))
+        assertEquals(1_200_000, RequestTimeoutPolicy.callTimeoutMs(300_000, 8))
+        assertEquals(1_200_000, RequestTimeoutPolicy.callTimeoutMs(Int.MAX_VALUE, Int.MAX_VALUE))
+        assertEquals(3_600_000L, RequestTimeoutPolicy.totalTimeoutMs(1_200_000, 3))
         assertEquals(180_000L, RequestTimeoutPolicy.totalTimeoutMs(60_000, 3))
         assertEquals(60_000L, RequestTimeoutPolicy.totalTimeoutMs(60_000, 1))
     }
@@ -60,7 +60,7 @@ class RequestTimeoutBudgetTest {
 
     @Test
     fun `transport separates connect write and complete call limits`() {
-        val client = HttpTransport().getOrBuildClient(900_000, RequestTimeoutPolicy.TEXT_WRITE_TIMEOUT_MS)
+        val client = HttpTransport().getOrBuildClient(900_000, 60_000)
         assertEquals(15_000, client.connectTimeoutMillis)
         assertEquals(60_000, client.writeTimeoutMillis)
         assertEquals(900_000, client.readTimeoutMillis)

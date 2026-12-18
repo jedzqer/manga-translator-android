@@ -13,7 +13,8 @@ internal class PageResultCommitter(
         folder: File,
         image: File,
         execution: PageTranslationExecutionResult?,
-        errorMessage: String?
+        errorMessage: String?,
+        shouldAbort: () -> Boolean = { false }
     ): Boolean {
         val status = when (execution) {
             is PageTranslationExecutionResult.Replace -> {
@@ -31,6 +32,10 @@ internal class PageResultCommitter(
                 if (execution.skipped) PageProgressStatus.SKIPPED else PageProgressStatus.SAVED
             is PageTranslationExecutionResult.SkipIfAbsent -> {
                 if (translationPipeline.saveResultIfAbsent(image, execution.result)) refreshImages(folder)
+                if (shouldAbort()) {
+                    recordFailure(folder, image, errorMessage)
+                    return true
+                }
                 PageProgressStatus.SKIPPED
             }
             PageTranslationExecutionResult.Failed, null -> PageProgressStatus.FAILED

@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.os.LocaleList
 import androidx.test.core.app.ApplicationProvider
 import com.manga.translate.settings.CustomPromptStore
+import com.manga.translate.platform.PromptAssetResolver
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -37,14 +38,29 @@ class CustomPromptStoreTest {
         store.reset(context, asset)
         store.reset(other, asset)
         val original = store.builtIn(context, asset)
-        val custom = JSONObject(original).put("system_prompt", "custom system").toString()
+        val custom = JSONObject(original).put("system_prompt", "custom system {{TARGET_LANGUAGE}}").toString()
         store.save(context, asset, custom)
-        assertEquals("custom system", JSONObject(store.read(context, asset)).getString("system_prompt"))
-        assertEquals(store.builtIn(other, asset), store.read(other, asset))
-        assertEquals(store.builtIn(context, CustomPromptStore.assets[1]), store.read(context, CustomPromptStore.assets[1]))
+        assertEquals(
+            "custom system ${PromptAssetResolver.translationTargetDisplayName(context)}",
+            JSONObject(store.read(context, asset)).getString("system_prompt")
+        )
+        assertEquals(
+            JSONObject(store.builtIn(other, asset).replace("{{TARGET_LANGUAGE}}", PromptAssetResolver.translationTargetDisplayName(other)))
+                .getString("system_prompt"),
+            JSONObject(store.read(other, asset)).getString("system_prompt")
+        )
+        assertEquals(
+            JSONObject(store.builtIn(context, CustomPromptStore.assets[1]).replace("{{TARGET_LANGUAGE}}", PromptAssetResolver.translationTargetDisplayName(context)))
+                .getString("system_prompt"),
+            JSONObject(store.read(context, CustomPromptStore.assets[1])).getString("system_prompt")
+        )
         assertTrue(store.fingerprint(context, asset).isNotBlank())
         store.reset(context, asset)
-        assertEquals(original, store.read(context, asset))
+        assertEquals(
+            JSONObject(original.replace("{{TARGET_LANGUAGE}}", PromptAssetResolver.translationTargetDisplayName(context)))
+                .getString("system_prompt"),
+            JSONObject(store.read(context, asset)).getString("system_prompt")
+        )
         assertEquals("", store.fingerprint(context, asset))
     }
 
@@ -67,6 +83,17 @@ class CustomPromptStoreTest {
             assertEquals(saved, store.read(context, asset))
         }
         store.reset(context, asset)
+    }
+
+    @Test fun `translation prompt must retain target language variable`() {
+        val original = store.builtIn(context, asset)
+        val withoutVariable = original.replace("{{TARGET_LANGUAGE}}", "French")
+        assertTrue(runCatching { CustomPromptStore.validate(withoutVariable, original) }.isFailure)
+        val documentationOnly = JSONObject(withoutVariable).put("_说明", "{{TARGET_LANGUAGE}}").toString()
+        assertTrue(runCatching { CustomPromptStore.validate(documentationOnly, original) }.isFailure)
+
+        val ocr = store.builtIn(context, "prompts/ocr_prompts.json")
+        CustomPromptStore.validate(ocr, ocr)
     }
 
     @Test fun `each OCR request path requires its image marker`() {
@@ -92,7 +119,7 @@ class CustomPromptStoreTest {
         assertFalse(JSONObject(saved).has("_说明"))
         val editor = JSONObject(store.readForEditing(context, asset))
         assertTrue(editor.has("_说明"))
-        assertEquals(JSONObject(saved).getString("system_prompt"), editor.getString("system_prompt"))
+        assertEquals(JSONObject(store.builtIn(context, asset)).getString("system_prompt"), editor.getString("system_prompt"))
         store.reset(context, asset)
     }
 

@@ -9,9 +9,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** Network policy; page counts extend a call, never connection establishment. */
 internal object RequestTimeoutPolicy {
     const val CONNECT_TIMEOUT_MS = 15_000
-    const val TEXT_WRITE_TIMEOUT_MS = 60_000
-    const val MAX_CALL_TIMEOUT_MS = 900_000
-    const val MAX_BATCH_TIMEOUT_MS = 1_200_000L
+    const val MAX_CALL_TIMEOUT_MS = 1_200_000
+    const val MAX_BATCH_TIMEOUT_MS = 3_600_000L
 
     fun callTimeoutMs(baseTimeoutMs: Int, textPages: Int = 1): Int =
         (baseTimeoutMs.toLong().coerceAtLeast(1_000) * textPages.coerceAtLeast(1))

@@ -39,17 +39,11 @@ Requires Android 7.0 (API 24) or later.
 
 Model context settings accept separate maximum input, maximum output and total context limits. Leave a field blank if its limit is unknown. The service enforces its actual limits. Enter the limits of your actual model, especially for local deployments with smaller context windows.
 
-## Supported Languages
+## Language Support
 
-The translation target follows the UI language:
+Enter any translation target in **Translation target language** in Settings. For more natural regional wording, specify the language variety or region, such as **Brazilian Portuguese**, **Canadian French**, **Traditional Chinese (Taiwan)**, or **American English**. Results depend on the selected provider and model.
 
-| UI language | Translation target |
-| --- | --- |
-| 简体中文 | Simplified Chinese |
-| 繁體中文 | Traditional Chinese |
-| English | English |
-| Português (Brasil) | Brazilian Portuguese |
-| Русский | Russian |
+The app UI is currently available in Simplified Chinese, Traditional Chinese, English, Brazilian Portuguese, and Russian. UI language and translation target are configured independently.
 
 Set the source language per folder: Japanese, English, Korean, Simplified Chinese, Traditional Chinese, mixed Chinese/English, French, Spanish, Portuguese, German, Italian or Russian. Russian recognition requires API OCR. When starting screen translation, choose the source language. For Simplified or Traditional Chinese translations, you can also choose a layout direction.
 
@@ -156,7 +150,7 @@ Without the third-party models the project still compiles, but local detection o
 General OCR and line detection use LiteRT GPU FP32 with CPU fallback. Recognition loads 320/640/960 models on demand by line aspect ratio; wider lines are scaled in full to 960. The dictionary retains its original CTC indices. Korean recognition still uses ONNX.
 The app retains centered letterboxing, axis-aligned line boxes and Android image resizing; it does not claim pixel parity with the upstream OpenCV/PyTorch pipeline.
 
-Built-in prompts live in `assets/prompts/`, with variants for all five UI languages. Asset filenames must match the code.
+Built-in prompts live in `assets/prompts/` in Simplified Chinese and English versions. The target language is supplied through a template variable. Asset filenames must match the code.
 
 ## Acknowledgements
 

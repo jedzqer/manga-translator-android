@@ -419,6 +419,11 @@ class SettingsStore(context: Context) {
 
     fun loadCustomThemeColors(): CustomThemeColors = appSettingsStore.loadCustomThemeColors()
 
+    fun loadTranslationTargetLanguage(): String? = appSettingsStore.loadTranslationTargetLanguage()
+
+    fun saveTranslationTargetLanguage(language: String) =
+        appSettingsStore.saveTranslationTargetLanguage(language)
+
     fun loadAppLanguage(): AppLanguage = appSettingsStore.loadAppLanguage()
 
     fun saveAppLanguage(language: AppLanguage) {
@@ -628,6 +633,7 @@ class SettingsStore(context: Context) {
         internal const val KEY_BUBBLE_CONF_THRESHOLD_PERCENT =
             "comic_bubble_conf_threshold_percent_v3"
         internal const val KEY_LINK_SOURCE = "link_source"
+        internal const val KEY_TRANSLATION_TARGET_LANGUAGE = "translation_target_language"
         internal const val KEY_TUTORIAL_PROMPT_SHOWN = "tutorial_prompt_shown"
         internal const val KEY_LLM_TEMPERATURE = "llm_temperature"
         internal const val KEY_LLM_TOP_P = "llm_top_p"

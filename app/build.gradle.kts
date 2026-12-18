@@ -28,8 +28,8 @@ android {
         applicationId = "com.manga.translate.v3"
         minSdk = 24
         targetSdk = 37
-        versionCode = 142
-        versionName = "3.9.6"
+        versionCode = 143
+        versionName = "3.9.7"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }

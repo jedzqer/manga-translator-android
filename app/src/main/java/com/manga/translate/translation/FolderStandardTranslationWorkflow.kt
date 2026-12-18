@@ -300,7 +300,8 @@ internal class FolderStandardTranslationWorkflow(
                         language = language,
                         onlyTranslateBubbles = onlyTranslateBubbles,
                         glossary = glossary,
-                        glossaryMutex = glossaryMutex
+                        glossaryMutex = glossaryMutex,
+                        shouldAbort = { requestException.get() != null }
                     )
                 } catch (e: LlmRequestException) {
                     requestException.compareAndSet(null, e)
@@ -316,7 +317,8 @@ internal class FolderStandardTranslationWorkflow(
                     null
                 }
                 val pageFailed = scheduler.commitPageResult(
-                    folder, image, execution, failureMessage ?: requestException.get()?.message
+                    folder, image, execution, failureMessage ?: requestException.get()?.message,
+                    shouldAbort = { requestException.get() != null }
                 )
                 if (pageFailed) {
                     hasFailures.set(true)
@@ -356,10 +358,11 @@ internal class FolderStandardTranslationWorkflow(
                             }
                         },
                         requestException = requestException
-                    ) { image, page, semaphore ->
+                    ) { image, page, semaphore, requestException ->
                         pageExecutor.executeStandardPageWithModelErrorResolution(
                             semaphore, folder, image, page, force, glossaryProcessingEnabled,
-                            language, onlyTranslateBubbles, glossary, glossaryMutex
+                            language, onlyTranslateBubbles, glossary, glossaryMutex,
+                            shouldAbort = { requestException.get() != null }
                         )
                     }
                 } catch (error: LlmRequestException) {

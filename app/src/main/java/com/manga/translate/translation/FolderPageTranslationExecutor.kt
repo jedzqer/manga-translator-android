@@ -29,7 +29,7 @@ internal class FolderPageTranslationExecutor(
     private val ui: LibraryUiCallbacks,
     private val pendingBubbleRetranslator: PendingBubbleRetranslator?,
     private val glossaryLifecycle: FolderTranslationGlossary,
-    private val onModelResponseError: suspend (String) -> Boolean
+    private val onModelResponseError: suspend (String, () -> Boolean) -> Boolean
 ) {
     private suspend fun executeStandardPageTranslation(
         folder: File,
@@ -192,9 +192,10 @@ internal class FolderPageTranslationExecutor(
                 baseTranslation = existing
             )
         } catch (e: LlmResponseException) {
-            if (existing == null) throw e
-            AppLogger.log("Library", "VL refill rejected for ${image.name}", e)
-            return PageTranslationExecutionResult.Preserve(skipped = true)
+            // Let the shared model-error dialog handle retry/skip; a silent
+            // Preserve here would hide the failure from the user.
+            AppLogger.log("Library", "Invalid model response for ${image.name}", e)
+            throw e
         }
         return when {
             outcome.requiresVlModel -> {
@@ -252,7 +253,7 @@ internal class FolderPageTranslationExecutor(
             )
         } catch (e: LlmResponseException) {
             AppLogger.log("Library", "Partial refill rejected for ${image.name}", e)
-            return PageTranslationExecutionResult.Preserve(skipped = true)
+            throw e
         } ?: return preserved
 
         val glossaryUsed: Map<String, String> =
@@ -298,14 +299,24 @@ internal class FolderPageTranslationExecutor(
     suspend fun <Result> executeGuardedTranslation(
         apiSemaphore: Semaphore,
         execute: suspend () -> Result,
-        onSkipPage: suspend () -> Result
+        onSkipPage: suspend () -> Result,
+        shouldAbort: () -> Boolean = { false }
     ): Result {
         while (true) {
             try {
                 return apiSemaphore.withPermit { execute() }
             } catch (e: LlmResponseException) {
-                if (onModelResponseError(e.responseContent)) {
-                    return onSkipPage()
+                if (shouldAbort()) throw e
+                val shouldSkip = onModelResponseError(e.responseContent, shouldAbort)
+                // Another worker may have aborted the task while this page waited
+                // for the dialog; never commit a stale skip after that.
+                if (shouldAbort()) throw e
+                if (shouldSkip) {
+                    val skippedResult = onSkipPage()
+                    // onSkipPage may suspend (e.g. full-page OCR); an abort during
+                    // that window must not be committed as a user skip.
+                    if (shouldAbort()) throw e
+                    return skippedResult
                 }
             }
         }
@@ -321,7 +332,8 @@ internal class FolderPageTranslationExecutor(
         language: TranslationLanguage,
         onlyTranslateBubbles: Boolean = false,
         glossary: MutableMap<String, String>,
-        glossaryMutex: Mutex
+        glossaryMutex: Mutex,
+        shouldAbort: () -> Boolean = { false }
     ): PageTranslationExecutionResult {
         return executeGuardedTranslation(
             apiSemaphore = apiSemaphore,
@@ -348,9 +360,12 @@ internal class FolderPageTranslationExecutor(
                 if (pageToSkip != null) {
                     skipImage(pageToSkip, TranslationMetadata.MODE_STANDARD, STANDARD_PROMPT_ASSET, language)
                 } else {
-                    PageTranslationExecutionResult.Failed
+                    // Partial pages may have no prepared OCR; skipping must preserve
+                    // the existing translation instead of failing the task.
+                    PageTranslationExecutionResult.Preserve(skipped = true)
                 }
-            }
+            },
+            shouldAbort = shouldAbort
         )
     }
 
@@ -363,7 +378,8 @@ internal class FolderPageTranslationExecutor(
         promptAsset: String,
         language: TranslationLanguage,
         glossary: MutableMap<String, String>,
-        glossaryMutex: Mutex
+        glossaryMutex: Mutex,
+        shouldAbort: () -> Boolean = { false }
     ): PageTranslationExecutionResult {
         return executeGuardedTranslation(
             apiSemaphore = apiSemaphore,
@@ -382,7 +398,8 @@ internal class FolderPageTranslationExecutor(
             onSkipPage = {
                 if (page != null) skipImage(page, TranslationMetadata.MODE_FULL_PAGE, promptAsset, language)
                 else PageTranslationExecutionResult.Preserve(skipped = true)
-            }
+            },
+            shouldAbort = shouldAbort
         )
     }
 

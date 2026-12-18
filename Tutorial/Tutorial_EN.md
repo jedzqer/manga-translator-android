@@ -33,7 +33,7 @@ On the **Library** screen:
 
 The app requires your own API from an AI provider. If you do not have one yet, search online or ask an AI assistant to help you find a provider; check the provider's dashboard for the API URL, key, and model ID.
 
-> The app UI language determines the target language. Simplified Chinese, Traditional Chinese, English, Brazilian Portuguese, and Russian UIs translate into their respective languages.
+Set the target in **Settings → Translation target language**. You can enter any language independently of the UI language. For more natural regional wording, specify the variety or region, such as **Brazilian Portuguese**, **Canadian French**, **Traditional Chinese (Taiwan)**, or **American English**. Results depend on the selected provider and model.
 
 Open **AI configuration** in Settings. The setup has three layers — provider, models, roles — so complete them in order.
 
@@ -235,7 +235,7 @@ To back up or transfer all modes, tap **Export prompt pack** and choose where to
 Files must be standard UTF-8 JSON, no larger than **256 KiB**. Fields and types must match the selected mode’s built-in template. Duplicate keys, extra fields, and `//` or `/* */` comments are not allowed. The `_说明` field in exported files provides format instructions; you may keep it, and it is never sent to the model.
 
 - Keep template fields such as `system_prompt`, `user_prompt_prefix`, and `example_messages`. OCR also requires `batch_prompt`. Text fields must be nonempty. Example messages use `role` and `content`; allowed roles are `system`, `user`, and `assistant`.
-- Keep the template’s required `{{STYLE_HINT}}` placeholder and `<image>` markers.
+- Keep the template’s required `{{STYLE_HINT}}` placeholder, `{{TARGET_LANGUAGE}}` variable in translation prompts, and `<image>` markers. Removing or changing the target-language variable makes validation fail. OCR prompts only recognize source text and do not require a target-language variable.
 - Preserve the built-in input/output protocol: structured translations return `items[{id,translation}]`, with every requested ID appearing exactly once. Do not use `text` as the translation field. An empty translation filters out that region. Follow the built-in `glossary_used` protocol for terms. Single-region OCR returns original text or `None`; batch OCR returns `items` by ID.
 
 Passing format validation does not guarantee that your instructions are correct. Try a few pages first. Prompt changes affect future requests; saved translations are not automatically replaced.

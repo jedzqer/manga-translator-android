@@ -19,19 +19,33 @@ class CustomPromptStore(context: Context) {
         context.assets.open(PromptAssetResolver.resolve(context, asset)).bufferedReader().use { it.readText() }
 
     private fun key(context: Context, asset: String) =
-        "custom_prompt:" + PromptAssetResolver.translationTargetKey(context) + ":" + PromptAssetResolver.resolve(context, asset)
+        "custom_prompt:" + PromptAssetResolver.promptInterfaceLanguageKey(context) + ":" +
+            PromptAssetResolver.resolve(context, asset)
+
+    /** Before prompt storage was scoped by interface language, the target language formed the key. */
+    private fun legacyKey(context: Context, asset: String) =
+        "custom_prompt:" + PromptAssetResolver.translationTargetKey(context) + ":" +
+            PromptAssetResolver.resolve(context, asset)
+
+    private fun override(context: Context, asset: String): String? =
+        prefs.getString(key(context, asset), null)
+            ?: legacyKey(context, asset).takeIf { it != key(context, asset) }
+                ?.let { prefs.getString(it, null) }
 
     fun read(context: Context, asset: String): String = readSource(context, asset).text
 
     internal fun readSource(context: Context, asset: String): PromptSource {
-        val override = prefs.getString(key(context, asset), null)
-        return if (override == null) PromptSource(builtIn(context, asset), isBuiltIn = true)
-        else PromptSource(override, isBuiltIn = false)
+        val savedOverride = override(context, asset)
+        val template = savedOverride ?: builtIn(context, asset)
+        return PromptSource(
+            template.replace("{{TARGET_LANGUAGE}}", PromptAssetResolver.translationTargetDisplayName(context)),
+            isBuiltIn = savedOverride == null
+        )
     }
 
     /** Old overrides keep their instructions and display the current template documentation. */
     fun readForEditing(context: Context, asset: String): String {
-        val source = read(context, asset)
+        val source = override(context, asset) ?: builtIn(context, asset)
         val template = JSONObject(builtIn(context, asset))
         val documented = JSONObject().put("_说明", template.get("_说明")).apply {
             val prompt = JSONObject(source)
@@ -45,14 +59,17 @@ class CustomPromptStore(context: Context) {
     }
 
     fun fingerprint(context: Context, asset: String): String {
-        val custom = prefs.getString(key(context, asset), null) ?: return ""
-        return MessageDigest.getInstance("SHA-256").digest(custom.toByteArray(Charsets.UTF_8))
+        val custom = override(context, asset) ?: return ""
+        val effectivePrompt = custom
+            .replace("{{TARGET_LANGUAGE}}", PromptAssetResolver.translationTargetDisplayName(context))
+        return MessageDigest.getInstance("SHA-256").digest(effectivePrompt.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
     }
 
     fun save(context: Context, asset: String, text: String) {
         val normalized = validate(text, builtIn(context, asset))
-        check(prefs.edit().putString(key(context, asset), normalized).commit())
+        check(prefs.edit().putString(key(context, asset), normalized)
+            .remove(legacyKey(context, asset)).commit())
     }
 
     /** Validate the entire package before committing any language-scoped overrides. */
@@ -106,11 +123,12 @@ class CustomPromptStore(context: Context) {
     }
 
     fun reset(context: Context, asset: String) {
-        check(prefs.edit().remove(key(context, asset)).commit())
+        check(prefs.edit().remove(key(context, asset)).remove(legacyKey(context, asset)).commit())
     }
 
     companion object {
         const val MAX_BYTES = 256 * 1024
+        private const val TARGET_LANGUAGE = "{{TARGET_LANGUAGE}}"
         val assets = listOf("llm_prompts", "llm_prompts_FullTrans", "llm_prompts_abstract",
             "float_llm_prompts", "vl_page_prompts", "vl_bubble_prompts", "ocr_prompts")
             .map { "prompts/$it.json" }
@@ -166,6 +184,10 @@ class CustomPromptStore(context: Context) {
                         }
                     }
                 }
+            }
+            if (expected.toString().contains(TARGET_LANGUAGE)) {
+                val promptFields = JSONObject(json.toString()).apply { remove("_说明") }
+                require(promptFields.toString().contains(TARGET_LANGUAGE))
             }
             // Style is expanded in example messages by PayloadBuilder.
             if (expected.optJSONArray("example_messages")?.toString()?.contains("{{STYLE_HINT}}") == true) {

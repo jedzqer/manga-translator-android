@@ -14,7 +14,7 @@ O aplicativo detecta balões e textos soltos na arte, reconhece as falas e inser
 ## Primeiros passos
 
 1. Instale o APK. Nas configurações, abra **Configuração de IA**: salve um provedor com formato, URL e chave e adicione o identificador do modelo. Em **Escolher modelos de tradução**, selecione o modelo principal. O aplicativo aceita Chat compatível com OpenAI, OpenAI Responses e Gemini.
-2. Selecione português do Brasil como idioma da interface para traduzir para o português. Na biblioteca, importe uma pasta de imagens ou arquivos CBZ, ZIP ou PDF. Escolha o idioma de origem nas opções da pasta.
+2. Defina o idioma de destino em **Idioma de destino da tradução** nas configurações. Na biblioteca, importe uma pasta de imagens ou arquivos CBZ, ZIP ou PDF. Escolha o idioma de origem nas opções da pasta.
 3. Toque em **Traduzir**. Depois do processamento, abra o capítulo no leitor. Para combinar a cor das letras com a arte, toque em **Aplicar letreiramento** na pasta do capítulo. O resultado também aparece na exportação.
 
 ## Como escolher o modo de tradução
@@ -27,7 +27,7 @@ O aplicativo detecta balões e textos soltos na arte, reconhece as falas e inser
 
 Na biblioteca, você pode organizar capítulos em coleções, usar etiquetas e traduzir várias pastas de uma vez. O leitor oferece paginação horizontal, rolagem contínua, zoom e seleção manual de texto. O leitor e a janela flutuante têm ajustes próprios de tamanho e opacidade dos balões. Também é possível carregar uma fonte.
 
-A tradução acompanha o idioma da interface. As opções são português do Brasil, russo, inglês, chinês simplificado e chinês tradicional. Ao mudar de idioma, estilo ou modelo, as traduções salvas continuam disponíveis. Para substituí-las, selecione as páginas e solicite uma nova tradução. Se o processo for encerrado, inicie a tarefa novamente.
+O idioma de destino pode ser informado manualmente em **Idioma de destino da tradução**, independentemente do idioma da interface. Para resultados mais naturais, especifique a variante ou região, como português brasileiro, francês do Canadá, chinês tradicional de Taiwan ou inglês americano. A interface está disponível em português brasileiro, russo, inglês, chinês simplificado e chinês tradicional. Ao mudar o idioma, estilo ou modelo, as traduções salvas continuam disponíveis. Para substituí-las, selecione as páginas e solicite uma nova tradução. Se o processo for encerrado, inicie a tarefa novamente.
 
 A biblioteca fica em `Android/data/com.manga.translate.v3/files/manga_library/`. Os arquivos `*.json` guardam a tradução de cada página, `*.ocr.json` guarda o cache de OCR e `glossary.json` contém o glossário. Antes de reinstalar, exporte um backup nas configurações. Você pode salvar o mangá com as traduções e o progresso de leitura, a configuração com perfis de API, chaves e fontes, ou ambos. Guarde backups com chaves em local privado.
 

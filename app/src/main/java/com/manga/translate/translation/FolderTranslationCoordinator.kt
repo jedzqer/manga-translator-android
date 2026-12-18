@@ -10,7 +10,6 @@ import com.manga.translate.library.LibraryUiCallbacks
 import com.manga.translate.network.executeWithModelResponseRetries
 import com.manga.translate.model.FolderReadingMode
 import com.manga.translate.model.FolderStatus
-import com.manga.translate.model.PageTranslationStatus
 import com.manga.translate.model.TranslationLanguage
 import com.manga.translate.model.TranslationMetadata
 import com.manga.translate.model.TranslationResult
@@ -114,6 +113,9 @@ internal class FolderTranslationCoordinator(
     private val appContext = context.applicationContext
     private val translationRunning = AtomicBoolean(false)
     private val cancellationRequested = AtomicBoolean(false)
+    // Only one model-error dialog may be pending per task; a second page's error
+    // must not clear or replace the first page's unresolved decision.
+    private val modelErrorMutex = Mutex()
     @Volatile
     private var activeJob: Job? = null
     private var cancellationRegistration: TranslationCancellationRegistry.Registration? = null
@@ -127,7 +129,9 @@ internal class FolderTranslationCoordinator(
     private val pageExecutor = FolderPageTranslationExecutor(
         translationPipeline, settingsStore, preferencesGateway, ui,
         pendingBubbleRetranslator, glossaryLifecycle,
-        onModelResponseError = { reportModelError(it) == ModelErrorAction.SKIP }
+        onModelResponseError = { content, shouldAbort ->
+            reportModelError(content, shouldAbort) == ModelErrorAction.SKIP
+        }
     )
     private val scheduler = FolderTranslationScheduler(
         translationPipeline, settingsStore, progressStore, ocrPreparation,
@@ -143,7 +147,7 @@ internal class FolderTranslationCoordinator(
         onModelResponseError = { reportModelError(it) == ModelErrorAction.SKIP }
     )
 
-    private fun cacheFolderStatusAfterTranslation(
+    private suspend fun cacheFolderStatusAfterTranslation(
         folder: File,
         translatedImages: List<File>,
         failed: Boolean
@@ -156,8 +160,14 @@ internal class FolderTranslationCoordinator(
         val coversFolder = currentImages.isNotEmpty() &&
             currentImages.map { it.absolutePath }.toSet() ==
             translatedImages.map { it.absolutePath }.toSet()
-        if (coversFolder) {
+        val pageStates = withContext(Dispatchers.IO) { progressStore.load(folder) }
+        val hasSkippedPage = currentImages.any { image ->
+            pageStates[image.name]?.status == PageProgressStatus.SKIPPED
+        }
+        if (coversFolder && !hasSkippedPage) {
             preferencesGateway.setCachedFolderStatus(folder, FolderStatus.TRANSLATED)
+        } else if (hasSkippedPage) {
+            preferencesGateway.setCachedFolderStatus(folder, FolderStatus.UNTRANSLATED)
         } else if (preferencesGateway.getCachedFolderStatus(folder) == null) {
             preferencesGateway.setCachedFolderStatus(folder, FolderStatus.UNTRANSLATED)
         }
@@ -1005,43 +1015,53 @@ internal class FolderTranslationCoordinator(
         )
     }
 
-    private suspend fun reportModelError(content: String): ModelErrorAction {
-        val resolution = CompletableDeferred<ModelErrorAction>()
-        val appInForeground = ui.isAppInForeground()
-        val useSystemOverlay = !appInForeground && ui.canShowSystemOverlay()
-        if (!appInForeground && !useSystemOverlay) {
-            AppLogger.log(
-                "Library",
-                "Model error dialog queued for foreground display because library is in background and overlay is unavailable"
-            )
-            TranslationKeepAliveService.notifyModelErrorNeedsAttention(appContext)
-        }
-        withContext(Dispatchers.Main) {
-            ui.showModelError(
-                content = content,
-                useSystemOverlay = useSystemOverlay,
-                onRetry = {
-                    TranslationKeepAliveService.clearModelErrorAttention(appContext)
-                    resolution.complete(ModelErrorAction.RETRY)
-                },
-                onSkip = {
-                    TranslationKeepAliveService.clearModelErrorAttention(appContext)
+    private suspend fun reportModelError(
+        content: String,
+        shouldAbort: () -> Boolean = { false }
+    ): ModelErrorAction =
+        modelErrorMutex.withLock {
+            if (shouldAbort()) return@withLock ModelErrorAction.SKIP
+            val resolution = CompletableDeferred<ModelErrorAction>()
+            val appInForeground = ui.isAppInForeground()
+            val useSystemOverlay = !appInForeground && ui.canShowSystemOverlay()
+            if (!appInForeground && !useSystemOverlay) {
+                AppLogger.log(
+                    "Library",
+                    "Model error dialog queued for foreground display because library is in background and overlay is unavailable"
+                )
+                TranslationKeepAliveService.notifyModelErrorNeedsAttention(appContext)
+            }
+            withContext(Dispatchers.Main) {
+                if (shouldAbort()) {
                     resolution.complete(ModelErrorAction.SKIP)
+                    return@withContext
                 }
-            )
+                ui.showModelError(
+                    content = content,
+                    useSystemOverlay = useSystemOverlay,
+                    onRetry = {
+                        TranslationKeepAliveService.clearModelErrorAttention(appContext)
+                        resolution.complete(ModelErrorAction.RETRY)
+                    },
+                    onSkip = {
+                        TranslationKeepAliveService.clearModelErrorAttention(appContext)
+                        resolution.complete(ModelErrorAction.SKIP)
+                    }
+                )
+            }
+            val action = try {
+                withTimeoutOrNull(MODEL_ERROR_RESOLUTION_TIMEOUT_MS) { resolution.await() }
+            } finally {
+                ui.clearModelErrors()
+            }
+            if (action == null) {
+                AppLogger.log("Library", "Model error dialog timed out; skipping page")
+                TranslationKeepAliveService.clearModelErrorAttention(appContext)
+                ModelErrorAction.SKIP
+            } else {
+                action
+            }
         }
-        val action = try {
-            withTimeoutOrNull(MODEL_ERROR_RESOLUTION_TIMEOUT_MS) { resolution.await() }
-        } finally {
-            ui.clearModelErrors()
-        }
-        if (action == null) {
-            AppLogger.log("Library", "Model error dialog timed out; skipping page")
-            TranslationKeepAliveService.clearModelErrorAttention(appContext)
-            return ModelErrorAction.SKIP
-        }
-        return action
-    }
 
     private suspend fun resolvePendingImages(
         images: List<File>,

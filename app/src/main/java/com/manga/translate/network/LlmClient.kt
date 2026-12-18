@@ -579,7 +579,9 @@ class LlmClient(
                 httpTransport.executeRequest(
                     request = request,
                     timeoutMs = attemptTimeoutMs,
-                    writeTimeoutMs = if (operation.startsWith("text:")) RequestTimeoutPolicy.TEXT_WRITE_TIMEOUT_MS else timeoutMs
+                    // Uploading the request body must respect the configured request
+                    // timeout instead of a fixed short cap.
+                    writeTimeoutMs = attemptTimeoutMs
                 ) { response ->
                     val code = response.code
                     requestTrace.recordStatus(code.toString())

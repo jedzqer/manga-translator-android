@@ -21,17 +21,26 @@ class PromptAssetResolverTest {
     }
 
     @Test
-    fun `brazilian portuguese uses its translation target and prompt variant`() {
+    fun `brazilian portuguese uses the shared english prompt variant`() {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
         val configuration = Configuration(baseContext.resources.configuration).apply {
             setLocales(LocaleList(Locale.forLanguageTag("pt-BR")))
         }
         val context = baseContext.createConfigurationContext(configuration)
+        PromptAssetResolver.saveTranslationTargetLanguage(baseContext, "")
 
-        assertEquals("pt_br", PromptAssetResolver.translationTargetKey(context))
         assertEquals(
-            "prompts/llm_prompts_pt_br.json",
+            "prompts/llm_prompts_en.json",
             PromptAssetResolver.resolve(context, "prompts/llm_prompts.json")
         )
     }
+    @Test
+    fun `custom target language is persisted and scopes separately`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        PromptAssetResolver.saveTranslationTargetLanguage(context, "French (Canada)")
+        assertEquals("French (Canada)", PromptAssetResolver.translationTargetDisplayName(context))
+        assertEquals("french_canada", PromptAssetResolver.translationTargetKey(context))
+        PromptAssetResolver.saveTranslationTargetLanguage(context, "")
+    }
+
 }

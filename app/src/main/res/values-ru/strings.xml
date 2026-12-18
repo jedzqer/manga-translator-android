@@ -665,7 +665,7 @@
     <string name="custom_prompt_reset_confirm">Восстановить встроенный промпт этого режима? Сохранённые изменения будут удалены.</string>
     <string name="custom_prompt_save">Сохранить текущий режим</string>
     <string name="custom_prompt_saved">Промпт текущего режима сохранён</string>
-    <string name="custom_prompt_error">Ошибка операции. Проверьте доступ к файлу и JSON: не более 256 КиБ; поля и типы должны соответствовать шаблону, без повторных ключей, лишних полей и комментариев JSON. Примеры должны содержать role и непустое content; role — system, user или assistant. Сохраните {{STYLE_HINT}}.</string>
+    <string name="custom_prompt_error">Ошибка операции. Проверьте доступ к файлу и JSON: не более 256 КиБ; поля и типы должны соответствовать шаблону, без повторных ключей, лишних полей и комментариев JSON. Примеры должны содержать role и непустое content; role — system, user или assistant. Сохраните {{STYLE_HINT}} и переменную целевого языка {{TARGET_LANGUAGE}}.</string>
     <string-array name="custom_prompt_modes">
         <item>Обычный перевод</item>
         <item>Перевод всего текста</item>
@@ -729,4 +729,9 @@
     <string name="ai_none">Модель не выбрана</string>
     <string name="ai_lookup">Поиск в Models.dev…</string>
     <string name="ai_missing_metadata">Нет сведений о модели. Укажите её возможности вручную.</string>
+    <string name="translation_target_language_button">Язык перевода</string>
+    <string name="translation_target_language_button_format">Язык перевода: %1$s</string>
+    <string name="translation_target_language_dialog_title">Выбор языка перевода</string>
+    <string name="translation_target_language_hint">Например: японский, бразильский португальский, французский (Канада)</string>
+    <string name="translation_target_language_saved">Язык перевода изменён на %1$s</string>
 </resources>

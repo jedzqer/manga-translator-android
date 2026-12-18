@@ -593,7 +593,7 @@ internal class TranslationPipeline(
         }
         val outcomes = vlPageTranslationCoordinator.translatePreparedPages(
             prepared, settings,
-            RequestTimeoutPolicy.callTimeoutMs(settingsStore.timeoutMs(settings), prepared.count { it.images.isNotEmpty() }.coerceAtLeast(1)),
+            RequestTimeoutPolicy.callTimeoutMs(settingsStore.timeoutMs(settings), prepared.sumOf { it.images.size }.coerceAtLeast(1)),
             settingsStore.retries(settings), glossary, glossaryProcessingEnabled
         )
         images.mapIndexed { index, image ->
