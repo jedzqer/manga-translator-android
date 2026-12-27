@@ -63,6 +63,8 @@
 
 源码和随附的分割模型 `mixed-dual-s-e5_float16.tflite` 按 [AGPL-3.0](./LICENSE) 发布，Copyright (C) 2026 jedzqer。分发修改版或通过网络向他人提供本应用服务时，需按 AGPL-3.0 提供对应的完整源码。分割模型基于 Ultralytics YOLO26s-seg 训练，闭源或商业使用需向 Ultralytics 取得企业许可。其他模型见[模型与许可清单](./BUILD.md#模型与资源--models-and-assets)。
 
+[第三方软件与模型声明](./THIRD_PARTY_NOTICES.md)
+
 ## 交流
 
 QQ群 **1080302768** · [Discord](https://discord.gg/qxfC2kqfr)

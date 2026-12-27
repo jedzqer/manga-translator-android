@@ -1,0 +1,46 @@
+name: 错误报告
+description: 提交崩溃、识别、翻译或阅读问题
+title: "[错误] "
+body:
+  - type: markdown
+    attributes:
+      value: 这里的内容会公开。请勿粘贴 API 密钥、授权请求头、私人漫画、完整日志或备份包。截图请先遮盖隐私信息。
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本
+      placeholder: 例如 3.9.7
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 设备型号与 Android 版本
+      placeholder: 例如 Pixel 8，Android 15
+    validations:
+      required: true
+  - type: textarea
+    id: mode
+    attributes:
+      label: 识别和翻译设置
+      description: 如涉及翻译，请注明原文和目标语言、OCR 或视觉模型模式、供应商与模型名。
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 请从打开应用开始描述操作，并注明每次都会发生还是偶发。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: 如有报错，请提供脱敏后的提示或截图。
+    validations:
+      required: true

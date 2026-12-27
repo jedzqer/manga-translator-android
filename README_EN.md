@@ -63,6 +63,8 @@ Thanks to [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR), [LiteRT Commun
 
 The source code and bundled segmentation model `mixed-dual-s-e5_float16.tflite` are released under [AGPL-3.0](./LICENSE), Copyright (C) 2026 jedzqer. If you distribute a modified version or offer the app as a network service, provide the complete corresponding source under AGPL-3.0. The model was trained with Ultralytics YOLO26s-seg. Commercial or closed-source use requires an Ultralytics Enterprise License. See [other model licenses](./BUILD.md#模型与资源--models-and-assets).
 
+[Third-party notices](./THIRD_PARTY_NOTICES.md)
+
 ## Community
 
 [Discord server](https://discord.gg/qxfC2kqfr)

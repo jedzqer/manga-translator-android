@@ -1,6 +1,7 @@
 package com.manga.translate.rendering
 
 import com.manga.translate.model.BubbleLayoutMode
+import android.graphics.text.LineBreaker
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -66,7 +67,7 @@ internal object BubbleTextLayoutPreparer {
         fun buildLayout(content: String, availableWidth: Int, size: Float): StaticLayout {
             paint.textSize = size
             return StaticLayout.Builder.obtain(content, 0, content.length, paint, availableWidth)
-                .setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED)
+                .setBreakStrategy(LineBreaker.BREAK_STRATEGY_BALANCED)
                 .setHyphenationFrequency(typography.hyphenation)
                 .setAlignment(alignment)
                 .setIncludePad(false)

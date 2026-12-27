@@ -34,4 +34,6 @@ A biblioteca fica em `Android/data/com.manga.translate.v3/files/manga_library/`.
 
 O [guia de compilação](./BUILD.md) reúne os requisitos, os comandos do Gradle e as instruções para baixar os modelos de OCR. O código-fonte e o modelo de segmentação incluído são distribuídos sob a [AGPL-3.0](./LICENSE).
 
+[Avisos de terceiros](./THIRD_PARTY_NOTICES.md)
+
 [Condições de uso dos modelos](./README_EN.md#license) · [Comunidade no Discord](https://discord.gg/qxfC2kqfr)
