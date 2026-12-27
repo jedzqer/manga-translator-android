@@ -14,8 +14,26 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import java.io.File
+
+// Robolectric's API 35 AtomicFile delegates to the host File.renameTo, which
+// cannot replace an existing profile on Windows. Keep start/finish/failWrite real.
+@Implements(android.util.AtomicFile::class)
+class ProfileAtomicFileShadow {
+    companion object {
+        @JvmStatic
+        @Implementation
+        fun rename(source: File, target: File) {
+            com.manga.translate.storage.replaceFileAtomically(source, target)
+        }
+    }
+}
 
 @RunWith(RobolectricTestRunner::class)
+@Config(shadows = [ProfileAtomicFileShadow::class])
 class ModelContextSettingsTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val prefs get() = context.getSharedPreferences(SettingsStore.PREFS_NAME, Context.MODE_PRIVATE)

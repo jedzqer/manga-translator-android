@@ -68,8 +68,8 @@ class CustomPromptStore(context: Context) {
 
     fun save(context: Context, asset: String, text: String) {
         val normalized = validate(text, builtIn(context, asset))
-        check(prefs.edit().putString(key(context, asset), normalized)
-            .remove(legacyKey(context, asset)).commit())
+        check(prefs.edit().remove(legacyKey(context, asset))
+            .putString(key(context, asset), normalized).commit())
     }
 
     /** Validate the entire package before committing any language-scoped overrides. */

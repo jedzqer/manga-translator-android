@@ -241,13 +241,13 @@ class AppBackupManager internal constructor(
     ): Int {
         var failures = 0
         for (file in copiedFiles) {
-            val millis = mtimes[file.toRelativeString(destinationRoot)] ?: continue
+            val millis = mtimes[file.relativeTo(destinationRoot).invariantSeparatorsPath] ?: continue
             if (!setLastModifiedVerified(file, millis)) failures++
         }
         // Directories must be restored last: copying entries into them bumps
         // their timestamps, while setting a file's mtime never touches the parent.
         for (dir in copiedDirs) {
-            val millis = mtimes[dir.toRelativeString(destinationRoot)] ?: continue
+            val millis = mtimes[dir.relativeTo(destinationRoot).invariantSeparatorsPath] ?: continue
             if (!setLastModifiedVerified(dir, millis)) failures++
         }
         return failures
@@ -375,7 +375,11 @@ class AppBackupManager internal constructor(
             synchronized(restoreCommitLock) {
                 checkCancelled()
                 if (!overwrite && destination.exists()) return false
-                if (!temporary.renameTo(destination)) throw IOException("Unable to restore ${destination.name}")
+                if (overwrite) {
+                    replaceFileAtomically(temporary, destination)
+                } else if (!temporary.renameTo(destination)) {
+                    throw IOException("Unable to restore ${destination.name}")
+                }
             }
             return true
         } finally {

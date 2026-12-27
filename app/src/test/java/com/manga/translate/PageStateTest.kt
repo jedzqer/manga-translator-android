@@ -45,7 +45,7 @@ class PageStateTest {
             override val viewModelStore = store
         }, factory)
         val first = provider()[ReadingSessionViewModel::class.java]
-        val folder = File("/book")
+        val folder = File("book").absoluteFile
         first.setFolder(folder, listOf(File(folder, "1.jpg"), File(folder, "2.jpg")), 1)
         assertSame(first, provider()[ReadingSessionViewModel::class.java])
         assertEquals(setOf("folder", "index"), saved.keys())

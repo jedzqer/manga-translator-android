@@ -93,13 +93,13 @@ class AppBackupManagerMtimesTest {
         assertEquals("existing-image", File(destination, "manga_library/mangaA/001.jpg").readText())
         assertEquals(
             setOf("mangaA/ch2/002.jpg", "glossary.json"),
-            copiedFiles.map { it.toRelativeString(File(destination, "manga_library")) }.toSet()
+            copiedFiles.map { it.relativeTo(File(destination, "manga_library")).invariantSeparatorsPath }.toSet()
         )
         assertEquals(
             // manga_library and mangaA already existed before the restore; only
             // directories created by this restore are tracked.
             setOf("manga_library/mangaA/ch2"),
-            copiedDirs.map { it.toRelativeString(destination) }.toSet()
+            copiedDirs.map { it.relativeTo(destination).invariantSeparatorsPath }.toSet()
         )
     }
 

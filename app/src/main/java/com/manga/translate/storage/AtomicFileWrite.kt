@@ -1,6 +1,8 @@
 package com.manga.translate.storage
 
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.sync.Mutex
@@ -26,13 +28,22 @@ internal fun writeFileAtomically(file: File, text: String): Boolean {
             val tmp = File(parent, ".${target.name}.${UUID.randomUUID()}.tmp")
             try {
                 tmp.writeText(text)
-                if (!tmp.renameTo(target)) {
-                    throw java.io.IOException("Unable to atomically replace $target")
-                }
+                replaceFileAtomically(tmp, target)
                 true
             } finally {
                 tmp.delete()
             }
         }
+    }
+}
+
+// Windows JVM renameTo cannot replace a file. Android (including API 24–25)
+// uses POSIX rename and never enters the Windows NIO branch.
+@android.annotation.SuppressLint("NewApi")
+internal fun replaceFileAtomically(source: File, target: File) {
+    if (File.separatorChar == '\\') {
+        Files.move(source.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    } else if (!source.renameTo(target)) {
+        throw java.io.IOException("Unable to atomically replace $target")
     }
 }
