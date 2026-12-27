@@ -2,6 +2,8 @@
 
 # Como traduzir e ler mangás no Android
 
+[Início](../README_PT_BR.md) · [Configurar a API](#2-conecte-o-modelo) · [Tradução flutuante](#tradução-sobre-outros-aplicativos) · [Backup](#exportação-e-troca-de-aparelho) · [Erros](#limites-do-modelo-e-falhas-nas-solicitações) · [Prompts](#estilo-de-tradução-e-prompts-personalizados)
+
 ## 1. Importe um capítulo
 
 Na biblioteca, toque em **+**, crie uma pasta e adicione as imagens. Se o capítulo já estiver organizado, importe a pasta inteira. Uma pasta com subpastas de capítulos vira uma coleção. Também dá para selecionar vários arquivos CBZ, ZIP ou PDF de uma vez. Confira a ordem das páginas pelos nomes dos arquivos antes de traduzir.
