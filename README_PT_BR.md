@@ -22,6 +22,10 @@ O aplicativo detecta balões e textos soltos na arte, reconhece as falas e inser
 - **Tradução visual (VL).** Um modelo com suporte a imagens recebe a página com as regiões numeradas ou só as regiões de texto sobre fundo branco. É útil quando o desenho muda o sentido da fala.
 - **Tradução rápida de texto completo.** O aplicativo processa grupos de páginas, acumula um glossário e atualiza uma sinopse. A primeira página leva mais tempo para ficar pronta. O modo ajuda a manter a continuidade da história e os nomes dos personagens.
 
+## Versão totalmente offline
+
+Se você prefere não configurar um serviço de IA e quer que a tradução aconteça toda no aparelho, experimente o [LongMaoManga](https://github.com/94486/longmaomanga), um fork offline deste projeto mantido pela comunidade. Ele usa modelos locais (PP-OCRv6 + VoxNexus-MT-0.6B) para detecção, OCR, tradução e aplicação do letreiramento, não solicita permissão de rede e mantém a biblioteca, a janela flutuante e o letreiramento do capítulo. Tradução on-line por IA, tradução visual (VL) e prompts personalizados não estão incluídos. Também é distribuído sob AGPL-3.0 e mantido por [94486](https://github.com/94486).
+
 ## Leitura, biblioteca e backup
 
 Na biblioteca, você pode organizar capítulos em coleções, usar etiquetas e traduzir várias pastas de uma vez. O leitor oferece paginação horizontal, rolagem contínua, zoom e seleção manual de texto. O leitor e a janela flutuante têm ajustes próprios de tamanho e opacidade dos balões. Também é possível carregar uma fonte.

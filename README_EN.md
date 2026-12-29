@@ -29,6 +29,10 @@ Translate and read manga on Android. Process chapters or entire collections, fli
 
 For Russian originals, use API OCR or VL. See [cost and quality](./Tutorial/Tutorial_EN.md#translation-options-cost-and-quality), [fonts and style](./Tutorial/Tutorial_EN.md#reading-appearance-and-translation-style), [floating translation](./Tutorial/Tutorial_EN.md#floating-window-translation) and [custom prompts](./Tutorial/Tutorial_EN.md#custom-prompts).
 
+## Fully Offline Edition
+
+If you prefer not to set up an AI service and want translation to stay entirely on the device, try [LongMaoManga](https://github.com/94486/longmaomanga), a community-maintained offline fork of this project. It runs local models (PP-OCRv6 + VoxNexus-MT-0.6B) for detection, OCR, translation and typesetting, requests no network permission, and keeps the library, floating translation and typeset folder. Online AI translation, direct VL translation and custom prompts are not included. It is also released under AGPL-3.0 and maintained by [94486](https://github.com/94486).
+
 ## Language Support
 
 - **Source** is set per folder or when starting floating translation. Choose Japanese, English, Korean, Simplified or Traditional Chinese, mixed Chinese and English, French, Spanish, Portuguese, German, Italian or Russian.
