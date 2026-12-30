@@ -12,7 +12,7 @@
     <string name="translation_batch_pages_note">将多页合并交给 AI 翻译，结果仍逐页保存。填 1 不合并，建议 5～15 页。页数过多可能降低质量、增加手机负担或导致译文不完整，VL 模式尤其如此。 VL 模式每次最多合并 50 页，设置超过 50 页时按 50 页处理。处理窗口由软件根据内存和实际合并页数自动调整。</string>
     <string name="exclamation_mark" translatable="false">!</string>
     <!-- Global / Pipeline -->
-    <string name="app_name">MT 阅读器</string>
+    <string name="app_name">MT 阅读器 V4</string>
     <string name="preview_image">检测预览</string>
     <string name="detecting_bubbles">文本区域检测中…</string>
     <string name="recognizing_bubbles">OCR 识别中（%1$d 个区域）…</string>
@@ -25,13 +25,9 @@
     <string name="tab_settings">设置</string>
 
     <!-- Settings / API -->
-    <string name="settings_group_api">API</string>
     <string name="settings_group_api_title">主模型与接口配置</string>
-    <string name="settings_group_translation">Translation</string>
     <string name="settings_group_translation_title">翻译与 OCR 工作流</string>
-    <string name="settings_group_experience">Experience</string>
     <string name="settings_group_experience_title">阅读体验与界面行为</string>
-    <string name="settings_group_support">Support</string>
     <string name="settings_group_support_title">日志、版本与问题排查</string>
     <string name="api_url_hint">LLM API 地址</string>
     <string name="api_key_hint">API Key</string>
@@ -292,8 +288,6 @@
     <string name="logs_empty">暂无日志</string>
 
     <!-- Library / Entry -->
-    <string name="library_quick_actions">快捷入口</string>
-    <string name="library_quick_actions_title">导入与工具</string>
     <string name="import_anyway">仍然导入</string>
     <string name="import_cancel">取消导入</string>
     <string name="memory_warning_title">设备资源可能不足</string>
@@ -303,13 +297,11 @@
     <string name="memory_size_unknown">未知</string>
     <string name="resource_continue_anyway">仍然继续</string>
     <string name="resource_cancel">取消</string>
-    <string name="library_collection_label">Collection</string>
     <string name="library_collection_title">漫画项目</string>
     <string name="library_sort_by_name">名称</string>
     <string name="library_sort_by_time">时间</string>
     <string name="library_sort_order_asc">升序</string>
     <string name="library_sort_order_desc">降序</string>
-    <string name="library_action_panel_label">操作面板</string>
     <string name="library_pages_label">页面列表</string>
     <string name="tutorial_button">使用教程</string>
     <string name="tutorial_open_title">打开教程</string>
@@ -365,7 +357,7 @@
     <string name="create_chapter">新建子章节</string>
     <string name="create_entry_title">创建项目</string>
     <string name="import_ehviewer">从漫画文件夹导入</string>
-    <string name="import_cbz">从 CBZ/ZIP/PDF 导入</string>
+    <string name="import_cbz">导入压缩包或 PDF</string>
     <string name="folder_name_hint">文件夹名称</string>
     <string name="folder_create_failed">创建失败，请检查名称</string>
     <string name="folder_empty">暂无漫画文件夹</string>
@@ -501,7 +493,7 @@
     <string name="chapter_import_select_folders">选择要导入的子章节文件夹</string>
     <string name="chapter_import_source_title">选择导入方式</string>
     <string name="chapter_import_from_folder">从文件夹导入</string>
-    <string name="chapter_import_from_file">从 CBZ/ZIP/PDF 文件导入</string>
+    <string name="chapter_import_from_file">从文件导入</string>
     <string name="ehviewer_import_name_title">导入后文件夹名称</string>
     <string name="import_folder_exists">文件夹已存在，请换个名称</string>
     <string name="chapter_import_no_folders">所选目录下没有可导入的子章节文件夹</string>
@@ -516,14 +508,14 @@
     <string name="avif_conversion_progress">正在将 AVIF 图片转换为 PNG…</string>
 
     <!-- Import / CBZ -->
-    <string name="cbz_import_failed">CBZ/ZIP 导入失败，请重试</string>
+    <string name="cbz_import_failed">导入失败，请重试</string>
     <string name="cbz_import_cannot_read">无法读取所选压缩包，请确认文件存在且可访问。</string>
-    <string name="cbz_import_invalid_archive">所选文件不是有效的 CBZ/ZIP 压缩包，或文件已损坏。</string>
+    <string name="cbz_import_invalid_archive">压缩包格式不受支持或文件已损坏。</string>
     <string name="cbz_import_too_many_entries">压缩包条目过多，无法导入。</string>
     <string name="cbz_import_entry_too_large">压缩包中的图片文件过大，无法导入。</string>
-    <string name="cbz_import_failed_unknown">CBZ/ZIP 导入失败，请确认文件未损坏后重试。</string>
+    <string name="cbz_import_failed_unknown">导入失败，请检查压缩包后重试。</string>
     <string name="cbz_import_no_images">压缩包中未找到可导入图片</string>
-    <string name="cbz_import_done">CBZ/ZIP 导入完成，已导入 %1$d 张图片</string>
+    <string name="cbz_import_done">已导入 %1$d 张图片</string>
     <string name="pdf_import_failed">PDF 导入失败，请重试</string>
     <string name="pdf_import_cannot_open">无法打开 PDF 文件，请确认文件未损坏、未加密且格式有效。</string>
     <string name="pdf_import_too_many_pages">PDF 页数过多（超过 750 页），无法导入。</string>
@@ -642,7 +634,16 @@
     <string name="backup_import_button">导入漫画与设置</string>
     <string name="backup_export_success">应用备份导出完成</string>
     <string name="backup_export_failed">应用备份导出失败</string>
-    <string name="backup_import_success">应用备份导入完成，共恢复 %1$d 个漫画文件。重新进入漫画库即可查看。</string>
+    <string name="backup_import_success">新增图片 %1$d 张，恢复译文 %2$d 页，保留本机译文 %3$d 页，源图冲突 %4$d 页，恢复配置及字体文件 %5$d 个。</string>
+    <string name="settings_restored">已恢复软件配置</string>
+    <string name="settings_unchanged">软件配置未更改</string>
+    <string name="backup_busy">后台任务尚未清理完毕，备份操作已停止。请稍后重试。</string>
+    <string name="check_candidates">检查可恢复页面</string>
+    <string name="no_candidates">没有可重试或补缺的页面</string>
+    <string name="upload_mask">白底蒙版（仅气泡和文字区域）</string>
+    <string name="task_counts">成功 %1$d 页 · 保留 %2$d 页 · 失败 %3$d 页</string>
+    <string name="text_destinations">文字接收顺序（含备用）%1$s</string>
+    <string name="task_fallback">已使用备用模型 %1$s</string>
     <string name="backup_import_failed">应用备份导入失败，请确认选择的是有效备份文件</string>
     <string name="backup_export_running">正在导出应用备份，请稍候…</string>
     <string name="backup_import_running">正在导入应用备份，请稍候…</string>
@@ -679,7 +680,6 @@
     <string name="backup_include_manga">漫画和译文</string>
     <string name="backup_include_manga_hint">包含漫画图片、已有译文、OCR 缓存、译名表、漫画库设置和阅读进度。</string>
     <string name="backup_include_settings">软件配置</string>
-    <string name="backup_include_settings_hint">包含应用设置、AI 供应商配置（含 API 密钥）和自定义字体。请妥善保管备份。</string>
     <string name="backup_export_continue">选择保存位置</string>
     <string name="ocr_api_supplement">AI OCR 补充模式（低置信度区域使用 API 识别）</string>
     <string name="ocr_manual_api">手动框选气泡默认使用 API OCR</string>
@@ -771,4 +771,26 @@
     <string name="translation_target_language_dialog_title">设置翻译目标语言</string>
     <string name="translation_target_language_hint">例如：日语、巴西葡萄牙语、French (Canada)</string>
     <string name="translation_target_language_saved">翻译目标语言已更新为 %1$s</string>
+    <string name="translation_status">翻译状态</string>
+    <string name="status_refresh">刷新</string>
+    <string name="status_checking">正在检查 %1$d / %2$d</string>
+    <string name="status_error">无法检查，请刷新重试</string>
+    <string name="status_progress">翻译完成度  %1$.1f%%</string>
+    <string name="status_count">已完成 %1$d / %2$d 页</string>
+    <string name="status_collection">共 %1$d 章 · %2$d 页</string>
+    <string name="status_estimate">按章节摘要统计，待检查章节未计入完成数</string>
+    <string name="status_complete">翻译完成</string>
+    <string name="status_partial">部分翻译</string>
+    <string name="status_failed">翻译失败</string>
+    <string name="status_skipped">已跳过</string>
+    <string name="status_missing">未翻译</string>
+    <string name="status_unreadable">读取异常</string>
+    <string name="status_read_error">无法读取译文</string>
+    <string name="status_unknown">原因未知</string>
+    <string name="status_changed">原图可能已变更</string>
+    <string name="status_retry_failed">上次重译失败</string>
+    <string name="status_page">第 %1$d 页 · %2$s</string>
+    <string name="status_bubbles">已翻译 %1$d 个气泡</string>
+    <string name="status_pending">待翻译 %1$d 个气泡</string>
+    <string name="status_pages">%1$d 页</string>
 </resources>

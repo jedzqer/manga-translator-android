@@ -28,6 +28,8 @@ import com.manga.translate.network.DynamicConcurrencyLimiter
 import com.manga.translate.network.LlmGateway
 import com.manga.translate.network.LlmResponseException
 import com.manga.translate.network.executeWithModelResponseRetries
+import com.manga.translate.network.LibraryTextRouting
+import com.manga.translate.network.PageImageUsage
 import com.manga.translate.network.RequestTimeoutPolicy
 import com.manga.translate.ocr.BubbleTextRecognizer
 import com.manga.translate.ocr.OcrEngine
@@ -58,7 +60,7 @@ internal class TranslationPipeline(
     context: Context,
     private val llmClient: LlmGateway = LlmClient(context.applicationContext),
     private val settingsStore: SettingsStore = SettingsStore(context.applicationContext),
-    private val store: TranslationStore = TranslationStore(),
+    private val store: TranslationStore = context.appContainer.translationStore,
     private val ocrStore: OcrStore = OcrStore(),
     private val ocrEngineRegistry: OcrEngineRegistry =
         OcrEngineRegistry(context.applicationContext, settingsStore),
@@ -71,7 +73,8 @@ internal class TranslationPipeline(
     private val strategyResolver: TranslationStrategyResolver =
         TranslationStrategyResolver { _, globalStyle -> globalStyle },
     private val pageRegionDetector: PageRegionDetector =
-        PageRegionDetector(context.applicationContext, settingsStore)
+        PageRegionDetector(context.applicationContext, settingsStore),
+    private val ownsDetector: Boolean = true
 ) {
     private val appContext = context.applicationContext
 
@@ -176,7 +179,12 @@ internal class TranslationPipeline(
         )
         try {
         val ocrSettings = settingsStore.loadResolvedOcrApiSettings()
-        val resolvedLanguage = TranslationLanguage.resolveForOcr(language, ocrSettings.useLocalOcr)
+        if (coroutineContext[ImageUploadApproval]?.allows(ocrSettings) == false) return@withContext null
+        if (ocrSettings.useLocalOcr && !language.supportsLocalOcr()) {
+            onProgress(appContext.getString(R.string.ocr_path_unsupported))
+            return@withContext null
+        }
+        val resolvedLanguage = language
         val effectiveUseLocalOcr = ocrSettings.useLocalOcr && resolvedLanguage.supportsLocalOcr()
         val useBubbleOnly = onlyTranslateBubbles && effectiveUseLocalOcr
         val cacheMode = buildOcrCacheMode(
@@ -185,12 +193,13 @@ internal class TranslationPipeline(
             resolvedLanguage,
             onlyTranslateBubbles = useBubbleOnly
         )
-        val expectedMetadata = buildOcrMetadata(imageFile, language, ocrSettings, cacheMode)
+        val expectedMetadata = appContext.buildOcrMetadata(imageFile, language, ocrSettings, cacheMode)
         if (!forceOcr) {
             val cached = ocrStore.load(imageFile, expectedMetadata = expectedMetadata)
             if (cached != null) {
                 trace.attribute("cache", "reuse")
                 trace.attribute("bubbles", cached.bubbles.size)
+                coroutineContext[com.manga.translate.ocr.LanguageEvidence]?.include(cached.bubbles.asSequence().map { it.text }, language)
                 AppLogger.log("Pipeline", "Reuse OCR for ${imageFile.name}")
                 return@withContext cached
             }
@@ -209,6 +218,7 @@ internal class TranslationPipeline(
         if (useLocalOcr && ocrEngine == null) {
             return@withContext null
         }
+        if (coroutineContext[ImageUploadApproval]?.matches(imageFile) == false) return@withContext null
         trace.measure("decode") { PipelineBitmapDecoder.openCropSource(imageFile) }?.use { cropSource ->
             trace.attribute("size", "${cropSource.width}x${cropSource.height}")
             trace.attribute("longImage", shouldUseLongImageTiling(cropSource.width, cropSource.height))
@@ -250,13 +260,11 @@ internal class TranslationPipeline(
             onProgress(
                 appContext.getString(R.string.recognizing_bubbles, regions.size)
             )
+            val usage = PageImageUsage()
             val bubbles = trace.measure("ocr") {
-                recognizeBubblesIndividually(
-                    cropSource = cropSource,
-                    detection = detectionForOcr,
-                    language = resolvedLanguage,
-                    useLocalOcr = useLocalOcr
-                )
+                withContext(usage) {
+                    recognizeBubblesIndividually(cropSource, detectionForOcr, resolvedLanguage, useLocalOcr)
+                }
             }
             val result = PageOcrResult(
                 imageFile,
@@ -266,8 +274,11 @@ internal class TranslationPipeline(
                 cacheMode,
                 expectedMetadata
             )
+            coroutineContext[com.manga.translate.ocr.LanguageEvidence]?.include(bubbles.asSequence().map { it.text }, language)
             trace.attribute("recognized", bubbles.count { it.text.isNotBlank() })
-            if (pageRegions.detectionComplete) {
+            if (usage.usedFallback) {
+                AppLogger.log("Pipeline", "Skipping OCR cache after fallback")
+            } else if (pageRegions.detectionComplete) {
                 trace.measure("persist") { ocrStore.save(imageFile, result) }
             } else {
                 AppLogger.log("Pipeline", "Skipping OCR cache for incomplete page detection")
@@ -301,9 +312,13 @@ internal class TranslationPipeline(
     ): Pair<PageOcrResult, PageOcrResult>? = withContext(Dispatchers.Default) {
         try {
             val ocrSettings = settingsStore.loadResolvedOcrApiSettings()
-            val resolvedLanguage = TranslationLanguage.resolveForOcr(language, ocrSettings.useLocalOcr)
+            if (coroutineContext[ImageUploadApproval]?.allows(ocrSettings) == false) return@withContext null
+            if (ocrSettings.useLocalOcr && !language.supportsLocalOcr()) return@withContext null
+            val resolvedLanguage = language
             val useLocalOcr = ocrSettings.useLocalOcr && resolvedLanguage.supportsLocalOcr()
             if (!useLocalOcr && !llmClient.isOcrConfigured()) return@withContext null
+            val approval = coroutineContext[ImageUploadApproval]
+            if (approval?.matches(upper.imageFile) == false || approval?.matches(lower.imageFile) == false) return@withContext null
             PipelineBitmapDecoder.openCropSource(upper.imageFile)?.use { upperSource ->
                 PipelineBitmapDecoder.openCropSource(lower.imageFile)?.use { lowerSource ->
                     if (upperSource.width != upper.width || upperSource.height != upper.height ||
@@ -391,8 +406,9 @@ internal class TranslationPipeline(
         }
         val requestBubbles = pageBubbles.flatMap { bubbles -> bubbles.map { it.second } }
         val requestPages = pageBubbles.count { it.isNotEmpty() }.coerceAtLeast(1)
+        val route = LibraryTextRouting()
         val translated = try {
-            executeWithModelResponseRetries("Pipeline") {
+            route.translate {
                 textBubbleTranslationCoordinator.translateBubbles(
                     bubbles = requestBubbles,
                     glossary = glossary,
@@ -419,7 +435,8 @@ internal class TranslationPipeline(
                 if (request.id in translated.removedBubbleIds) null else
                     requireNotNull(translationById[request.id]).copy(id = original.id)
             }
-            val metadata = pageMetadata[index]
+            val metadata = pageMetadata[index].copy(apiFormat =
+                (route.formats[page.imageFile.absolutePath] ?: apiSettings.apiFormat).prefValue)
             val result = TranslationResult(page.imageFile.name, page.width, page.height, bubbles, metadata)
             PipelinePageTranslationOutcome(
                 result.copy(metadata = metadata.copy(status = result.deriveStatus())),
@@ -492,8 +509,9 @@ internal class TranslationPipeline(
             )
         }
         onProgress(appContext.getString(R.string.translating_bubbles))
+        val route = LibraryTextRouting()
         val request: suspend () -> TextBubbleTranslationBatchResult? = {
-            executeWithModelResponseRetries("Pipeline") {
+            route.translate {
                 textBubbleTranslationCoordinator.translateBubbles(
                     bubbles = pendingBubbles,
                     glossary = glossary,
@@ -514,7 +532,8 @@ internal class TranslationPipeline(
         val translationMap = translatedBatch.bubbles.associateBy { it.id }
         val bubbles = pendingBubbles.filterNot { it.id in translatedBatch.removedBubbleIds }
             .map { translationMap[it.id] ?: it }
-        val result = TranslationResult(imageFile.name, ocrPage.width, ocrPage.height, bubbles, metadata)
+        val result = TranslationResult(imageFile.name, ocrPage.width, ocrPage.height, bubbles,
+            metadata.copy(apiFormat = (route.formats["page"] ?: apiSettings.apiFormat).prefValue))
         return PipelinePageTranslationOutcome(
             result.copy(metadata = metadata.copy(status = result.deriveStatus())),
             translatedBatch.glossaryUsed
@@ -534,6 +553,8 @@ internal class TranslationPipeline(
         }
         val settings = settingsStore.visualTranslationModel()?.copy(translationStyle = translationSettings(imageFile).translationStyle)
             ?: return@withContext FolderVlTranslateOutcome(requiresVlModel = true)
+        if (coroutineContext[ImageUploadApproval]?.allows(settings) == false) return@withContext FolderVlTranslateOutcome()
+        if (coroutineContext[ImageUploadApproval]?.matches(imageFile) == false) return@withContext FolderVlTranslateOutcome()
         val source = PipelineBitmapDecoder.openCropSource(imageFile) ?: return@withContext FolderVlTranslateOutcome()
         source.use {
             val detection = pageRegionDetector.detect(source, source.width, source.height)
@@ -541,9 +562,12 @@ internal class TranslationPipeline(
             if (!detection.detectionComplete) return@withContext FolderVlTranslateOutcome()
             val layout = if (baseTranslation == null) detection.vlLayout() else VlPageLayout(source.width, source.height,
                 baseTranslation.bubbles.filter { it.needsTranslationRetry() }, tiles = detection.tiles)
-            val outcome = vlPageTranslationCoordinator.translate(source, layout, settings, language,
-                settingsStore.timeoutMs(settings), settingsStore.retries(settings), glossary, glossaryProcessingEnabled,
-                fullVisual = fullVisual)
+            val usage = PageImageUsage()
+            val outcome = withContext(usage) {
+                vlPageTranslationCoordinator.translate(source, layout, settings, language,
+                    settingsStore.timeoutMs(settings), settingsStore.retries(settings), glossary, glossaryProcessingEnabled,
+                    fullVisual = fullVisual)
+            }
             if (outcome.timedOut || outcome.requiresVlModel) return@withContext FolderVlTranslateOutcome(
                 timedOut = outcome.timedOut, requiresVlModel = outcome.requiresVlModel)
             if (baseTranslation != null) {
@@ -558,7 +582,8 @@ internal class TranslationPipeline(
             val metadata = buildTranslationMetadata(imageFile, language,
                 mode = TranslationMetadata.MODE_VL_DIRECT, promptAsset = VL_PROMPT_ASSET,
                 ocrCacheMode = "", translationStyle = requireNotNull(settings.translationStyle), apiSettings = settings)
-            val result = TranslationResult(imageFile.name, source.width, source.height, outcome.bubbles, metadata)
+            val result = TranslationResult(imageFile.name, source.width, source.height, outcome.bubbles,
+                metadata.copy(apiFormat = usage.format(settings.apiFormat)))
             FolderVlTranslateOutcome(result = result.copy(metadata = result.metadata.copy(status = result.deriveStatus())),
                 glossaryUsed = outcome.glossaryUsed)
         }
@@ -574,6 +599,7 @@ internal class TranslationPipeline(
         if (images.isEmpty()) return@withContext emptyList()
         val settings = settingsStore.visualTranslationModel()?.copy(translationStyle = translationSettings(images.first()).translationStyle)
             ?: return@withContext images.map { FolderVlTranslateOutcome(requiresVlModel = true) }
+        if (coroutineContext[ImageUploadApproval]?.allows(settings) == false) return@withContext null
         // Keep folder-specific style instructions isolated.
         if (images.any { translationSettings(it).translationStyle != settings.translationStyle }) {
             return@withContext images.map { translateImageWithVl(it, language, glossary, glossaryProcessingEnabled, fullVisual = fullVisual) }
@@ -581,6 +607,7 @@ internal class TranslationPipeline(
         val prepared = mutableListOf<VlPageTranslationCoordinator.PreparedPage>()
         var nextId = 0
         for (image in images) {
+            if (coroutineContext[ImageUploadApproval]?.matches(image) == false) return@withContext null
             val source = PipelineBitmapDecoder.openCropSource(image) ?: return@withContext null
             source.use {
                 val detection = pageRegionDetector.detect(source, source.width, source.height)
@@ -591,11 +618,14 @@ internal class TranslationPipeline(
                 prepared.add(page)
             }
         }
-        val outcomes = vlPageTranslationCoordinator.translatePreparedPages(
-            prepared, settings,
-            RequestTimeoutPolicy.callTimeoutMs(settingsStore.timeoutMs(settings), prepared.sumOf { it.images.size }.coerceAtLeast(1)),
-            settingsStore.retries(settings), glossary, glossaryProcessingEnabled
-        )
+        val usage = PageImageUsage()
+        val outcomes = withContext(usage) {
+            vlPageTranslationCoordinator.translatePreparedPages(
+                prepared, settings,
+                RequestTimeoutPolicy.callTimeoutMs(settingsStore.timeoutMs(settings), prepared.sumOf { it.images.size }.coerceAtLeast(1)),
+                settingsStore.retries(settings), glossary, glossaryProcessingEnabled
+            )
+        }
         images.mapIndexed { index, image ->
             val metadata = buildTranslationMetadata(image, language,
                 mode = TranslationMetadata.MODE_VL_DIRECT, promptAsset = VL_PROMPT_ASSET,
@@ -603,47 +633,60 @@ internal class TranslationPipeline(
             val layout = prepared[index].layout
             val outcome = outcomes[index]
             val result = TranslationResult(image.name, layout.width, layout.height, outcome.bubbles, metadata)
-            FolderVlTranslateOutcome(result = result.copy(metadata = metadata.copy(status = result.deriveStatus())),
+            FolderVlTranslateOutcome(result = result.copy(metadata = metadata.copy(status = result.deriveStatus(),
+                apiFormat = usage.format(settings.apiFormat))),
                 glossaryUsed = outcome.glossaryUsed)
         }
     }
 
-    fun hasValidTranslation(imageFile: File): Boolean {
-        val translation = loadValidTranslation(imageFile) ?: return false
-        if (translation.metadata.isManual()) return true
-        return translation.metadata.status == PageTranslationStatus.SUCCESS
+    internal fun canRecover(image: File, status: com.manga.translate.storage.PageProgressStatus?, recovery: Recovery): Boolean {
+        val result = inspectTranslation(image)
+        if (result == null && store.contains(image)) return false
+        return shouldRecover(status, result, recovery)
     }
 
-    fun loadValidTranslation(imageFile: File): TranslationResult? {
-        // Saved translations are user data. Setting changes never invalidate them.
-        return store.load(imageFile)
+    fun hasValidTranslation(imageFile: File): Boolean {
+        val translation = store.inspect(imageFile) ?: return false
+        if (translation.metadata.isManual()) return true
+        return translation.metadata.status == PageTranslationStatus.SUCCESS
     }
 
     fun loadAnyTranslation(imageFile: File): TranslationResult? {
         return store.load(imageFile)
     }
 
-    internal fun mergePendingResult(imageFile: File, changes: PendingBubbleChanges): TranslationResult? =
-        store.mergePending(imageFile, changes.additions, changes.removedIds)
+    internal fun inspectTranslation(imageFile: File): TranslationResult? =
+        store.inspect(imageFile)
+
+    internal fun mergePendingResult(
+        imageFile: File, changes: PendingBubbleChanges, recovering: Boolean, onWritten: () -> Unit
+    ): TranslationResult? = store.mergePending(imageFile, changes.additions, changes.removedIds, recovering, onWritten)
 
     internal fun saveResultIfAbsent(imageFile: File, result: TranslationResult): Boolean =
         store.saveIfAbsent(imageFile, result)
 
-    fun saveResult(imageFile: File, result: TranslationResult): File {
+    fun saveResult(imageFile: File, result: TranslationResult) {
+        store.save(imageFile, result)
+        cleanupOcr(imageFile, result)
+    }
+
+    internal fun saveResponse(imageFile: File, result: TranslationResult, expectedId: Long?): Boolean {
         val trace = PerformanceTrace(
             tag = "Pipeline",
             operation = "save:${imageFile.name}",
             enabled = settingsStore.loadModelIoLogging()
         )
-        val saved = trace.measureBlocking("persist") { store.save(imageFile, result) }
-        if (result.metadata.status == PageTranslationStatus.SUCCESS) {
-            val ocrFile = ocrStore.ocrFileFor(imageFile)
-            if (ocrFile.exists()) {
-                trace.measureBlocking("cleanup_ocr") { ocrFile.delete() }
-            }
-        }
+        val saved = trace.measureBlocking("persist") { store.saveResponse(imageFile, result, expectedId) }
+        if (saved) trace.measureBlocking("cleanup_ocr") { cleanupOcr(imageFile, result) }
         trace.logSummary()
         return saved
+    }
+
+    private fun cleanupOcr(imageFile: File, result: TranslationResult) {
+        if (result.metadata.status == PageTranslationStatus.SUCCESS) {
+            val ocrFile = ocrStore.ocrFileFor(imageFile)
+            if (ocrFile.exists()) ocrFile.delete()
+        }
     }
 
     suspend fun buildBlankTranslationResult(
@@ -687,12 +730,11 @@ internal class TranslationPipeline(
         )
     }
 
-    fun translationFileFor(imageFile: File): File {
-        return store.translationFileFor(imageFile)
-    }
+    private suspend fun LibraryTextRouting.translate(block: suspend () -> TextBubbleTranslationBatchResult?) =
+        withContext(this) { executeWithModelResponseRetries("Pipeline", block) }
 
     fun releaseLoadedModels() {
-        pageRegionDetector.releaseLoadedDetectors()
+        if (ownsDetector) pageRegionDetector.releaseLoadedDetectors()
     }
 
     private suspend fun recognizeBubblesIndividually(
@@ -857,64 +899,6 @@ internal class TranslationPipeline(
         )
     }
 
-    private fun buildOcrMetadata(
-        imageFile: File,
-        language: TranslationLanguage,
-        ocrSettings: OcrApiSettings,
-        cacheMode: String
-    ): OcrMetadata {
-        val effectiveUseLocalOcr = ocrSettings.useLocalOcr && language.supportsLocalOcr()
-        val engineModel = if (effectiveUseLocalOcr) {
-            "local:$cacheMode" + if (ocrSettings.apiSupplementEnabled) {
-                "|supplement-v3-masked-tiles:${ocrSettings.apiSupplementLevel.coerceIn(1, 3)}:${ocrSettings.cacheIdentity()}"
-            } else ""
-        } else {
-            "api:${ocrSettings.cacheIdentity()}|masked-tiles-v1"
-        }
-        return OcrMetadata(
-            sourceLastModified = imageFile.lastModified(),
-            sourceFileSize = imageFile.length(),
-            cacheMode = cacheMode,
-            language = language.name,
-            engineModel = engineModel + if (!effectiveUseLocalOcr || ocrSettings.apiSupplementEnabled) {
-                appContext.appContainer.customPromptStore.fingerprint(appContext, "prompts/ocr_prompts.json")
-                    .takeIf { it.isNotEmpty() }?.let { "|prompt:$it" }.orEmpty()
-            } else ""
-        )
-    }
-
-    private fun buildOcrCacheMode(
-        imageFile: File,
-        useLocalOcr: Boolean,
-        language: TranslationLanguage,
-        onlyTranslateBubbles: Boolean = false
-    ): String {
-        // Detection and local recognition identify the reusable OCR cache here.
-        // Supplemental API settings are tracked separately in engineModel.
-        val baseMode = if (!useLocalOcr) {
-            "api"
-        } else {
-            when (language) {
-                TranslationLanguage.JA_TO_ZH,
-                TranslationLanguage.EN_TO_ZH,
-                TranslationLanguage.ZH_HANS_TO_TARGET,
-                TranslationLanguage.ZH_HANT_TO_TARGET,
-                TranslationLanguage.CHN_ENG_TO_ZH,
-                TranslationLanguage.FR_TO_ZH,
-                TranslationLanguage.ES_TO_ZH,
-                TranslationLanguage.PT_TO_ZH,
-                TranslationLanguage.DE_TO_ZH,
-                TranslationLanguage.IT_TO_ZH -> "local_ppocrv6_small_rec"
-                TranslationLanguage.KO_TO_ZH -> "local_ko"
-                TranslationLanguage.RU_TO_ZH -> "api"
-            }
-        }
-        val strategyTag = PipelineBitmapDecoder.readImageSize(imageFile)?.let { size ->
-            buildDetectionStrategyTag(size.width, size.height)
-        } ?: "det_full_yolo26nseg1472_paddle_blocks_v3"
-        return "$baseMode|$strategyTag|${ocrRegionCacheMode(onlyTranslateBubbles, useLocalOcr)}"
-    }
-
     private fun LlmResponseException.withPageName(pageName: String): LlmResponseException {
         val pagePrefix = appContext.getString(R.string.error_page_prefix)
         if (responseContent.startsWith(pagePrefix)) return this
@@ -926,6 +910,77 @@ internal class TranslationPipeline(
         )
     }
 
+}
+
+/** Read only matching OCR. Language hints never trigger recognition, writes or translation. */
+internal fun Context.cachedLanguageSample(
+    file: File,
+    language: TranslationLanguage,
+    settings: OcrApiSettings,
+    onlyTranslateBubbles: Boolean
+): List<String> {
+    if (settings.useLocalOcr && !language.supportsLocalOcr()) return emptyList()
+    val mode = buildOcrCacheMode(file, settings.useLocalOcr, language, onlyTranslateBubbles && settings.useLocalOcr)
+    val metadata = buildOcrMetadata(file, language, settings, mode)
+    return appContainer.ocrStore.load(file, metadata)?.bubbles?.take(64)?.map { it.text.take(256) }.orEmpty()
+}
+
+private fun Context.buildOcrMetadata(
+    imageFile: File,
+    language: TranslationLanguage,
+    ocrSettings: OcrApiSettings,
+    cacheMode: String
+): OcrMetadata {
+    val effectiveUseLocalOcr = ocrSettings.useLocalOcr && language.supportsLocalOcr()
+    val engineModel = if (effectiveUseLocalOcr) {
+        "local:$cacheMode" + if (ocrSettings.apiSupplementEnabled) {
+            "|supplement-v3-masked-tiles:${ocrSettings.apiSupplementLevel.coerceIn(1, 3)}:${ocrSettings.cacheIdentity()}"
+        } else ""
+    } else {
+        "api:${ocrSettings.cacheIdentity()}|masked-tiles-v1"
+    }
+    return OcrMetadata(
+        sourceLastModified = imageFile.lastModified(),
+        sourceFileSize = imageFile.length(),
+        cacheMode = cacheMode,
+        language = language.name,
+        engineModel = engineModel + if (!effectiveUseLocalOcr || ocrSettings.apiSupplementEnabled) {
+            appContainer.customPromptStore.fingerprint(applicationContext, "prompts/ocr_prompts.json")
+                .takeIf { it.isNotEmpty() }?.let { "|prompt:$it" }.orEmpty()
+        } else ""
+    )
+}
+
+private fun buildOcrCacheMode(
+    imageFile: File,
+    useLocalOcr: Boolean,
+    language: TranslationLanguage,
+    onlyTranslateBubbles: Boolean = false
+): String {
+    // Detection and local recognition identify the reusable OCR cache here.
+    // Supplemental API settings are tracked separately in engineModel.
+    val baseMode = if (!useLocalOcr) {
+        "api"
+    } else {
+        when (language) {
+            TranslationLanguage.JA_TO_ZH,
+            TranslationLanguage.EN_TO_ZH,
+            TranslationLanguage.ZH_HANS_TO_TARGET,
+            TranslationLanguage.ZH_HANT_TO_TARGET,
+            TranslationLanguage.CHN_ENG_TO_ZH,
+            TranslationLanguage.FR_TO_ZH,
+            TranslationLanguage.ES_TO_ZH,
+            TranslationLanguage.PT_TO_ZH,
+            TranslationLanguage.DE_TO_ZH,
+            TranslationLanguage.IT_TO_ZH -> "local_ppocrv6_small_rec"
+            TranslationLanguage.KO_TO_ZH -> "local_ko"
+            TranslationLanguage.RU_TO_ZH -> "api"
+        }
+    }
+    val strategyTag = PipelineBitmapDecoder.readImageSize(imageFile)?.let { size ->
+        buildDetectionStrategyTag(size.width, size.height)
+    } ?: "det_full_yolo26nseg1472_paddle_blocks_v3"
+    return "$baseMode|$strategyTag|${ocrRegionCacheMode(onlyTranslateBubbles, useLocalOcr)}"
 }
 
 internal fun selectPageRegionsForOcr(

@@ -99,7 +99,7 @@ internal class FolderTranslationScheduler(
                 }
             }
 
-            pages.forEachBounded(maxConcurrency) { index, image ->
+            pages.forEachScheduled(maxConcurrency, useVlDirectTranslate) { index, image ->
                 val prepared = preparedPages.getOrNull(index)
                 currentCoroutineContext().ensureActive()
 
@@ -107,7 +107,7 @@ internal class FolderTranslationScheduler(
                     hasFailures.set(true)
                     resultCommitter.recordFailure(folder, image, null)
                     reportPageProcessed(failed = true)
-                    return@forEachBounded
+                    return@forEachScheduled
                 }
                 if (prepared.ocrResult != null) {
                     progressStore.update(folder, image.name, PageProgressStatus.OCR_DONE)
@@ -116,13 +116,13 @@ internal class FolderTranslationScheduler(
                 if (requestFailed.get()) {
                     markPageAborted(folder, image, hasFailures, requestException)
                     reportPageProcessed(failed = true)
-                    return@forEachBounded
+                    return@forEachScheduled
                 }
                 progressStore.update(folder, image.name, PageProgressStatus.PENDING)
                 if (requestFailed.get()) {
                     markPageAborted(folder, image, hasFailures, requestException)
                     reportPageProcessed(failed = true)
-                    return@forEachBounded
+                    return@forEachScheduled
                 }
                 var failureMessage: String? = null
                 val execution = try {
@@ -329,7 +329,7 @@ internal class FolderTranslationScheduler(
         val groups = buildPageTranslationBatches(batchable, batchSize)
         onCountUpdated(0, 0)
         supervisorScope {
-            groups.forEachBounded(settingsStore.loadMaxConcurrency()) { _, indices ->
+            groups.forEachScheduled(settingsStore.loadMaxConcurrency(), useVlDirectTranslate) { _, indices ->
                 var failureMessage: String? = null
                 val executions = try {
                     currentCoroutineContext().ensureActive()
@@ -494,4 +494,11 @@ internal class FolderTranslationScheduler(
     }
 
 
+}
+
+// Pipelined text batches already hold a permit. Webtoon and full translation stop at window boundaries.
+private suspend fun <T> List<T>.forEachScheduled(
+    concurrency: Int, vl: Boolean, action: suspend (Int, T) -> Unit
+) = forEachBounded(concurrency) { index, item ->
+    if (vl) translationUnit { action(index, item) } else action(index, item)
 }

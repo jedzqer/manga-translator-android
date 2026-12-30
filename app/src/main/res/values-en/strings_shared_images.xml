@@ -1,0 +1,8 @@
+<resources>
+    <string name="shared_folder">Shared images</string>
+    <string name="shared_new">New shared images folder</string>
+    <string name="shared_copying">Checking and importing images locally…</string>
+    <string name="shared_added">Images imported · %1$d (duplicates skipped)</string>
+    <string name="shared_select">Choose a local folder · Selected images %1$d</string>
+    <string name="shared_error">Import failed. Check access and storage. Up to 100 JPG, PNG or WebP images, 64 MiB each and 512 MiB total.</string>
+</resources>

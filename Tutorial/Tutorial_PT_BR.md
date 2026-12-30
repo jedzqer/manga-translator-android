@@ -44,6 +44,12 @@ No Android 12 ou superior, o modo translúcido deixa os toques passarem para o a
 
 Abra o capítulo e exporte em CBZ, PDF ou imagens. A pasta padrão é `Documents/manga-translate`. Para levar a biblioteca com as traduções editáveis e o progresso de leitura a outro aparelho, exporte um backup nas configurações. Você também pode incluir os perfis dos provedores e as fontes. No aparelho novo, abra as configurações e importe o backup.
 
+A V4 pode ser instalada junto com a versão anterior e mantém os dados separados. Exporte um backup nas configurações da versão anterior e importe-o na V4. Para transferir as chaves de API, inclua as configurações e marque a opção de incluir as chaves em texto simples.
+
+**Copiar apenas a pasta dos mangás deixa de fora as novas traduções e edições.** O app exporta backups ZIP no formato v4 e ainda importa backups v2 e v3. Versões anteriores do app não conseguem abrir backups v4.
+
+Por padrão, o backup não inclui chaves de API. Ao restaurar, o app só reutiliza uma chave local se o provedor, o protocolo e o endereço completo da API coincidirem. Em um aparelho novo, digite as chaves novamente. Se optar por incluí-las no backup, qualquer pessoa com acesso ao ZIP poderá lê-las em texto simples. Importe apenas backups de fontes confiáveis.
+
 ## Limites do modelo e falhas nas solicitações
 
 O número de chamadas simultâneas vai de 1 a 100. Se receber o erro 429, reduza esse número e confira a cota do serviço. Cada pedido aceita de 1 a 500 páginas. Comece com 1 para testar e experimente de 5 a 15 com um modelo de texto. O modo visual agrupa até 50 páginas por pedido. Agrupar páginas dá contexto e reduz o número de pedidos de tradução. A cobrança pelo OCR continua separada. Se o tempo limite expirar, reduza o grupo e confira a conexão.

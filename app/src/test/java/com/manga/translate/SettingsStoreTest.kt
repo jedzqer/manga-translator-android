@@ -8,7 +8,6 @@ import com.manga.translate.library.LibraryPreferencesGateway
 import com.manga.translate.library.LibraryRepository
 import com.manga.translate.translation.FolderTranslationTaskFactory
 import com.manga.translate.model.OcrApiFormat
-import com.manga.translate.model.FolderStatus
 import com.manga.translate.model.ThemeMode
 import com.manga.translate.model.TranslationLanguage
 import com.manga.translate.settings.AiProviderProfilesFileWriter
@@ -19,6 +18,7 @@ import com.manga.translate.settings.LlmParameterStore
 import com.manga.translate.settings.NormalBubbleRenderSettings
 import com.manga.translate.settings.OcrSettingsStore
 import com.manga.translate.settings.ProviderProfileStore
+import com.manga.translate.settings.BackupSettings
 import com.manga.translate.settings.SettingsStore
 import com.manga.translate.settings.SettingsStoreStorage
 import kotlinx.coroutines.CoroutineStart
@@ -218,12 +218,8 @@ class SettingsStoreTest {
 
     @Test
     fun `legacy local ocr concurrency preference no longer controls settings`() {
-        val prefs = context.getSharedPreferences("manga_translate_settings", Context.MODE_PRIVATE)
-        prefs.edit().putInt("local_ocr_concurrency", 8).commit()
-
-        val settings = SettingsStore(context).loadOcrApiSettings()
-
-        assertEquals(SettingsStore.DEFAULT_LOCAL_OCR_CONCURRENCY, settings.localOcrConcurrencyLimit)
+        val migrated = BackupSettings.upgrade(mapOf("local_ocr_concurrency" to 8, "ocr_api_concurrency" to 5))
+        assertEquals(mapOf("ocr_api_concurrency" to 5), migrated)
     }
 
     @Test
@@ -265,8 +261,8 @@ class SettingsStoreTest {
         assertEquals("", settings.modelName)
         assertEquals(false, prefs.getBoolean("ocr_use_local", true))
         assertEquals("baidu_ai", prefs.getString("ocr_api_format", null))
-        assertEquals("old-baidu-key", prefs.getString("ocr_api_key", null))
-        assertEquals("old-baidu-secret", prefs.getString("ocr_secret_key", null))
+        assertEquals("old-baidu-key", SettingsStoreStorage(context).readCredential("ocr_api_key"))
+        assertEquals("old-baidu-secret", SettingsStoreStorage(context).readCredential("ocr_secret_key"))
     }
 
     @Test
@@ -284,7 +280,7 @@ class SettingsStoreTest {
         assertEquals(OcrApiFormat.OPENAI_COMPATIBLE, settings.ocrApiFormat)
         assertEquals("", settings.apiKey)
         assertEquals("future_ocr_provider", prefs.getString("ocr_api_format", null))
-        assertEquals("future-provider-key", prefs.getString("ocr_api_key", null))
+        assertEquals("future-provider-key", SettingsStoreStorage(context).readCredential("ocr_api_key"))
     }
 
     @Test
@@ -339,7 +335,7 @@ class SettingsStoreTest {
     @Test
     fun `profile write failure preserves the previous json`() {
         val storage = SettingsStoreStorage(context)
-        val oldJson = """{"version":2,"activeProfileName":"old","profiles":[]}"""
+        val oldJson = """{"version":3,"activeProfileName":"old","profiles":[]}"""
         storage.aiProviderProfilesFile.writeText(oldJson)
         val failingWriter = AiProviderProfilesFileWriter { _, _ -> false }
         val profileStore = ProviderProfileStore(
@@ -355,14 +351,15 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun `floating opacity migrates once and then stays independent`() {
+    fun `floating opacity is never written by a settings read`() {
         val prefs = context.getSharedPreferences("manga_translate_settings", Context.MODE_PRIVATE)
         prefs.edit().putInt("translation_bubble_opacity_percent", 64).commit()
         val store = SettingsStore(context)
 
-        assertEquals(64, store.loadFloatingBubbleRenderSettings().opacityPercent)
-        assertEquals(64, prefs.getInt("floating_bubble_opacity_percent", -1))
+        assertEquals(100, store.loadFloatingBubbleRenderSettings().opacityPercent)
+        assertFalse(prefs.contains("floating_bubble_opacity_percent"))
 
+        store.saveFloatingBubbleRenderSettings(store.loadFloatingBubbleRenderSettings().copy(opacityPercent = 64))
         prefs.edit().putInt("translation_bubble_opacity_percent", 21).commit()
         assertEquals(21, store.loadNormalBubbleRenderSettings().opacityPercent)
         assertEquals(64, store.loadFloatingBubbleRenderSettings().opacityPercent)
@@ -515,63 +512,6 @@ class SettingsStoreTest {
 
             gateway.clearFolderSettings(renamed)
             assertTrue(gateway.getFolderTags(renamed).isEmpty())
-        } finally {
-            (renamed ?: folder).deleteRecursively()
-        }
-    }
-
-    @Test
-    fun `cached folder status persists migrates and clears with root folder`() {
-        val repository = LibraryRepository(context)
-        val prefs = context.getSharedPreferences("library_prefs_test", Context.MODE_PRIVATE)
-        val gateway = LibraryPreferencesGateway(context, prefs, repository)
-        val folder = repository.createFolder("status_${System.nanoTime()}")!!
-        var renamed: java.io.File? = null
-
-        try {
-            gateway.setCachedFolderStatus(folder, FolderStatus.TRANSLATED)
-            assertEquals(FolderStatus.TRANSLATED, gateway.getCachedFolderStatus(folder))
-
-            renamed = repository.renameFolder(folder, "status_renamed_${System.nanoTime()}")!!
-            gateway.migrateFolderSettings(folder, renamed)
-            assertEquals(FolderStatus.TRANSLATED, gateway.getCachedFolderStatus(renamed))
-
-            gateway.clearFolderSettings(renamed)
-            assertEquals(null, gateway.getCachedFolderStatus(renamed))
-        } finally {
-            (renamed ?: folder).deleteRecursively()
-        }
-    }
-
-    @Test
-    fun `cached folder stats persist migrate and clear with folder tree`() {
-        val repository = LibraryRepository(context)
-        val prefs = context.getSharedPreferences("library_prefs_test", Context.MODE_PRIVATE)
-        val gateway = LibraryPreferencesGateway(context, prefs, repository)
-        val folder = repository.createCollection("stats_${System.nanoTime()}")!!
-        val chapter = repository.createChildFolder(folder, "chapter")!!
-        var renamed: java.io.File? = null
-
-        try {
-            gateway.setCachedFolderStats(folder, imageCount = 12, chapterCount = 1)
-            gateway.setCachedFolderStats(chapter, imageCount = 12)
-            assertEquals(12, gateway.getCachedFolderStats(folder)?.imageCount)
-            assertEquals(1, gateway.getCachedFolderStats(folder)?.chapterCount)
-            gateway.invalidateCachedFolderStats(folder)
-            assertEquals(null, gateway.getCachedFolderStats(folder))
-            gateway.setCachedFolderStats(folder, imageCount = 12, chapterCount = 1)
-
-            renamed = repository.renameFolder(folder, "stats_renamed_${System.nanoTime()}")!!
-            gateway.migrateFolderSettings(folder, renamed)
-            assertEquals(12, gateway.getCachedFolderStats(renamed)?.imageCount)
-            assertEquals(
-                12,
-                gateway.getCachedFolderStats(java.io.File(renamed, chapter.name))?.imageCount
-            )
-
-            gateway.clearFolderSettings(renamed)
-            assertEquals(null, gateway.getCachedFolderStats(renamed))
-            assertEquals(null, gateway.getCachedFolderStats(java.io.File(renamed, chapter.name)))
         } finally {
             (renamed ?: folder).deleteRecursively()
         }

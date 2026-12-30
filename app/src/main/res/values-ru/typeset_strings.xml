@@ -1,0 +1,12 @@
+<resources>
+    <string name="typeset_again">Повторить вёрстку</string>
+    <string name="typeset_page">Повторить вёрстку страницы</string>
+    <string name="typeset_smart">Умная</string>
+    <string name="typeset_fast">Быстрая</string>
+    <string name="typeset_hint">Папка будет обработана по исходным изображениям и сохранённым переводам. Быстрый режим заливает однотонный фон, а для остальных областей использует умное восстановление. Выбор областей с оригиналом будет сброшен.</string>
+    <string name="typeset_keep_hint">Вёрстка страницы · Отметьте области, где нужно оставить оригинал до новой вёрстки или очистки кеша</string>
+    <string name="typeset_enable_first">Сначала включите вёрстку для этой папки в библиотеке.</string>
+    <string name="typeset_page_empty">На этой странице нет переводов для вёрстки.</string>
+    <string name="typeset_missing_image">Исходное изображение не найдено — %1$s</string>
+    <string name="typeset_failed_pages">Ошибка восстановления на страницах %1$s. Доступные предыдущие исправления сохранены.</string>
+</resources>

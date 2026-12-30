@@ -79,6 +79,12 @@ if not dictionary.exists():
     dictionary.write_bytes(("\n".join(entries) + "\n").encode("utf-8"))
 ```
 
+## 模拟器验收 · Emulator demo
+
+Windows 上运行 `.\scripts\prepare-emulator.ps1`，自动准备 Qingxu_API_35、x86_64 调试包、本地模拟 API 和三本样书。加 `-Verify` 可自动验证新图检测、OCR、文字翻译和结果回读。环境要求和验收步骤见[模拟器回归测试](./dev_doc/模拟器回归测试.md)。
+
+On Windows, run `.\scripts\prepare-emulator.ps1` to prepare the Qingxu_API_35 emulator with a debug-only x86_64 build, a local text API and three sample books. Add `-Verify` to test detection, OCR, translation and saved results. Regular ARM64 builds are unchanged.
+
 ## 构建与测试 · Build and test
 
 在仓库根目录使用 Gradle Wrapper，按需选择命令。原生推理和 OpenCV 修补需在 Android 7.0 及以上的 `arm64-v8a` 真机验证。

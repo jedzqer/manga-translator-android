@@ -153,7 +153,7 @@ internal class FloatingTranslateSettingsDialog(
                 ).show()
                 return@setOnClickListener
             }
-            settingsStore.saveFloatingTranslateApiSettings(newSettings)
+            if (!fragment.saveSecurely { settingsStore.saveFloatingTranslateApiSettings(newSettings) }) return@setOnClickListener
             AppLogger.log("Settings", "Floating translate API settings updated")
             dialog.dismiss()
         }

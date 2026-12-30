@@ -1,0 +1,13 @@
+<resources>
+    <string name="text_fallback_settings">Modelos alternativos da biblioteca</string>
+    <string name="fallback_text">Tradução de texto</string>
+    <string name="fallback_vl">Tradução de página por VL</string>
+    <string name="fallback_ocr">OCR via API e complementar</string>
+    <string name="fallback_destinations">Destinos das imagens de %1$s em ordem, incluindo alternativas — %2$s. Pode haver custos adicionais.</string>
+    <string name="fallback_image_note">Desativado por padrão. Só modelos com visão aparecem. Em falhas temporárias, as tentativas restantes enviam imagens e instruções na ordem selecionada. VL também pode enviar o glossário. Confirme os destinos ao iniciar. Pode haver custos extras. Desmarque tudo para desativar.</string>
+    <string name="fallback_attempt">Tentando o modelo alternativo %1$s</string>
+    <string name="fallback_privacy">Desativado por padrão. Após a confirmação, falhas temporárias na tradução de texto da biblioteca podem enviar o texto, as instruções, o glossário e a sinopse aos provedores na ordem selecionada. Pode haver cobrança. Imagens e conteúdo flutuante ficam de fora. Cada envio usa uma tentativa existente. Desmarque tudo para desativar.</string>
+    <string name="fallback_empty">Configure um modelo principal e outro modelo disponível.</string>
+    <string name="fallback_last">Último modelo alternativo usado nesta sessão · %1$s</string>
+    <string name="fallback_masked">VL · apenas balões e áreas de texto</string>
+</resources>

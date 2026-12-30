@@ -4,8 +4,6 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
-import android.graphics.drawable.DrawableContainer
-import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.util.TypedValue
@@ -21,7 +19,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.widget.SwitchCompat
-import androidx.core.graphics.ColorUtils
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.textfield.TextInputLayout
@@ -32,18 +32,18 @@ object CustomThemeUiApplier {
         val palette = ThemePaletteRuntime.customPalette ?: return
         activity.enableEdgeToEdge(
             statusBarStyle = if (palette.lightStatusBar) {
-                SystemBarStyle.light(palette.heroStart, palette.heroStart)
+                SystemBarStyle.light(palette.background, palette.background)
             } else {
-                SystemBarStyle.dark(palette.heroStart)
+                SystemBarStyle.dark(palette.background)
             },
             navigationBarStyle = if (palette.isDark) {
-                SystemBarStyle.dark(palette.background)
+                SystemBarStyle.dark(palette.surface)
             } else {
-                SystemBarStyle.light(palette.background, palette.background)
+                SystemBarStyle.light(palette.surface, palette.surface)
             }
         )
-        activity.window.decorView.setBackgroundColor(palette.background)
         apply(activity.window.decorView, palette, SemanticColors(activity))
+        activity.window.decorView.setBackgroundColor(palette.background)
     }
 
     fun apply(root: View) {
@@ -53,9 +53,35 @@ object CustomThemeUiApplier {
 
     private fun apply(view: View, palette: ThemePalette, semantic: SemanticColors) {
         when (view) {
-            is Button -> view.setTextColor(ColorStateList(
-                arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
-                intArrayOf(palette.mutedForeground, palette.buttonText)
+            is BottomNavigationView -> {
+                view.backgroundTintList = ColorStateList.valueOf(palette.surface)
+                view.itemActiveIndicatorColor = ColorStateList.valueOf(palette.heroStart)
+                view.itemIconTintList = checkedColors(palette.heroText, palette.mutedForeground)
+                view.itemTextColor = checkedColors(palette.accentContent, palette.mutedForeground)
+                return // Material manages the icon and label state lists on its children.
+            }
+            is MaterialButton -> {
+                val fill = view.backgroundTintList?.defaultColor
+                val primary = fill == semantic.accent
+                if (primary || fill == semantic.buttonFill) {
+                    view.backgroundTintList = enabledColors(
+                        if (primary) palette.accent else palette.buttonFill, palette.surfaceAlt
+                    )
+                }
+                val label = if (primary) palette.onAccent else when (view.textColors.defaultColor) {
+                    semantic.accent -> palette.accentContent
+                    semantic.dialogText -> palette.foreground
+                    else -> palette.buttonText
+                }
+                view.setTextColor(enabledColors(label, palette.mutedForeground))
+                when (view.iconTint?.defaultColor) {
+                    semantic.muted -> view.iconTint = ColorStateList.valueOf(palette.mutedForeground)
+                    semantic.accent, semantic.buttonText -> view.iconTint = view.textColors
+                }
+                return
+            }
+            is Button -> view.setTextColor(enabledColors(
+                if (view is CompoundButton) palette.foreground else palette.buttonText, palette.mutedForeground
             ))
             is TextView -> {
                 val current = view.textColors.defaultColor
@@ -67,22 +93,29 @@ object CustomThemeUiApplier {
                     else -> null
                 }
                 if (target != null) view.setTextColor(target)
-                if (view.hintTextColors.defaultColor == semantic.dialogHint) {
+                if (view.hintTextColors?.defaultColor == semantic.dialogHint) {
                     view.setHintTextColor(palette.mutedForeground)
                 }
             }
         }
+        if (view is TextView && view.compoundDrawableTintList?.defaultColor == semantic.muted) {
+            view.compoundDrawableTintList = ColorStateList.valueOf(palette.mutedForeground)
+        }
         when (view) {
-            is TabLayout -> view.setTabTextColors(palette.mutedForeground, palette.heroText)
+            is TabLayout -> {
+                view.setTabTextColors(palette.mutedForeground, palette.accentContent)
+                view.setSelectedTabIndicatorColor(palette.accentContent)
+            }
             is FloatingActionButton -> {
                 view.backgroundTintList = ColorStateList.valueOf(palette.buttonFill)
                 view.imageTintList = ColorStateList.valueOf(palette.buttonText)
             }
+            is MaterialToolbar -> view.setNavigationIconTint(palette.foreground)
             is SwitchCompat -> {
-                view.thumbTintList = switchThumbColors(palette)
+                view.thumbTintList = checkedColors(palette.accent, palette.mutedForeground)
                 view.trackTintList = switchTrackColors(palette)
             }
-            is CompoundButton -> view.buttonTintList = controlColors(palette)
+            is CompoundButton -> view.buttonTintList = checkedColors(palette.accent, palette.mutedForeground)
             is SeekBar -> {
                 view.thumbTintList = ColorStateList.valueOf(palette.accent)
                 view.progressTintList = ColorStateList.valueOf(palette.accent)
@@ -107,62 +140,16 @@ object CustomThemeUiApplier {
             replacementFor(background.color, palette, semantic)?.let(view::setBackgroundColor)
             return
         }
-        recolorDrawable(background, palette, semantic, view.resources.displayMetrics.density)
+        recolorDrawable(background, palette, semantic)
     }
 
-    private fun recolorDrawable(
-        drawable: Drawable,
-        palette: ThemePalette,
-        semantic: SemanticColors,
-        density: Float
-    ) {
+    private fun recolorDrawable(drawable: Drawable, palette: ThemePalette, semantic: SemanticColors) {
         when (drawable) {
-            is GradientDrawable -> {
-                val gradientColors = drawable.colors
-                if (gradientColors != null) {
-                    drawable.colors = gradientColors.map { color ->
-                        replacementFor(color, palette, semantic) ?: color
-                    }.toIntArray()
-                } else {
-                    val original = drawable.color?.defaultColor
-                    val replacement = original?.let { replacementFor(it, palette, semantic) }
-                    if (replacement != null) {
-                        drawable.setColor(replacement)
-                        if (original == semantic.surface ||
-                            original == semantic.surfaceAlt ||
-                            original == semantic.buttonFill ||
-                            original == semantic.buttonPressed
-                        ) {
-                            drawable.setStroke(density.coerceAtLeast(1f).toInt(), palette.outline)
-                        }
-                    }
-                }
+            is GradientDrawable -> drawable.color?.defaultColor?.let { original ->
+                replacementFor(original, palette, semantic)?.let { drawable.setColor(it) }
             }
-            is LayerDrawable -> {
-                repeat(drawable.numberOfLayers) { index ->
-                    val child = drawable.getDrawable(index)
-                    if (drawable.getId(index) == R.id.card_accent_strip && child is GradientDrawable) {
-                        // Keep decorative strips softer than text, even when the chosen accent
-                        // matches the card. Identify the layer instead of matching shared colors.
-                        val accent = if (ColorUtils.calculateContrast(palette.accent, palette.surfaceAlt) >= 1.5) {
-                            palette.accent
-                        } else {
-                            palette.foreground
-                        }
-                        child.setColor(ColorUtils.blendARGB(palette.surfaceAlt, accent, 0.35f))
-                    } else {
-                        recolorDrawable(child, palette, semantic, density)
-                    }
-                }
-            }
-            is DrawableWrapper -> drawable.drawable?.let { child ->
-                recolorDrawable(child, palette, semantic, density)
-            }
-            is DrawableContainer -> {
-                val state = drawable.constantState as? DrawableContainer.DrawableContainerState
-                state?.children?.filterNotNull()?.forEach { child ->
-                    recolorDrawable(child, palette, semantic, density)
-                }
+            is LayerDrawable -> repeat(drawable.numberOfLayers) {
+                recolorDrawable(drawable.getDrawable(it), palette, semantic)
             }
         }
     }
@@ -172,7 +159,6 @@ object CustomThemeUiApplier {
         palette: ThemePalette,
         semantic: SemanticColors
     ): Int? = when (color) {
-        semantic.background -> palette.background
         semantic.surface -> palette.surface
         semantic.surfaceAlt -> palette.surfaceAlt
         semantic.accent -> palette.accentContent
@@ -195,14 +181,14 @@ object CustomThemeUiApplier {
         if (replacement != null) view.imageTintList = ColorStateList.valueOf(replacement)
     }
 
-    private fun controlColors(palette: ThemePalette) = ColorStateList(
-        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-        intArrayOf(palette.accent, palette.mutedForeground)
+    private fun enabledColors(enabled: Int, disabled: Int) = ColorStateList(
+        arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+        intArrayOf(disabled, enabled)
     )
 
-    private fun switchThumbColors(palette: ThemePalette) = ColorStateList(
+    private fun checkedColors(checked: Int, unchecked: Int) = ColorStateList(
         arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-        intArrayOf(palette.accent, palette.mutedForeground)
+        intArrayOf(checked, unchecked)
     )
 
     private fun switchTrackColors(palette: ThemePalette) = ColorStateList(
@@ -214,7 +200,6 @@ object CustomThemeUiApplier {
 
     private class SemanticColors(context: Context) {
         val accent = resolve(context, androidx.appcompat.R.attr.colorAccent)
-        val background = resolve(context, android.R.attr.colorBackground)
         val muted = resolve(context, R.attr.mutedTextColor)
         val buttonText = resolve(context, R.attr.buttonTextColor)
         val dialogText = resolve(context, R.attr.dialogTextColor)

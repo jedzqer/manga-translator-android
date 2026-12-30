@@ -41,6 +41,7 @@ class BubbleDetector(
         threadProfile.intraOpThreads
     )
 
+
     @Synchronized
     fun detectRegions(bitmap: Bitmap): UnifiedRegionDetection {
         if (bitmap.width <= 1 || bitmap.height <= 1) {

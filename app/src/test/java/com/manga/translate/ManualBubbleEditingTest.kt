@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.RectF
 import android.view.MotionEvent
 import androidx.test.core.app.ApplicationProvider
+import com.manga.translate.di.appContainer
 import com.manga.translate.model.BubbleSource
 import com.manga.translate.model.BubbleTranslation
 import com.manga.translate.model.TranslationResult
@@ -15,7 +16,6 @@ import com.manga.translate.reader.FloatingTranslationView
 import com.manga.translate.reader.ManualBubbleShape
 import com.manga.translate.reader.withResizedGeometry
 import com.manga.translate.settings.SettingsStore
-import com.manga.translate.storage.TranslationStore
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -83,15 +83,15 @@ class ManualBubbleEditingTest {
     }
 
     @Test
-    fun `ellipse geometry stays editable after resizing and loading the existing JSON format`() {
+    fun `ellipse geometry stays editable after saving and reloading from SQLite`() {
         val original = manualBubble(RectF(100f, 200f, 300f, 600f))
         val resized = original.withResizedGeometry(RectF(50f, 100f, 450f, 700f), 800, 1000)
         val expected = ManualBubbleShape.ELLIPSE.contour(resized.rect, 800, 1000)!!
         assertArrayEquals(expected, resized.maskContour, 0.00001f)
         val image = temporaryFolder.newFile("page.jpg")
-        TranslationStore().save(image, page(resized))
-        // A separate Store exercises disk decoding rather than the memory cache.
-        val loaded = TranslationStore().load(image)!!.bubbles.single()
+        val store = ApplicationProvider.getApplicationContext<android.app.Application>().appContainer.translationStore
+        store.save(image, page(resized))
+        val loaded = store.load(image)!!.bubbles.single()
         assertTrue(loaded.supportsResizeEditing())
         assertEquals(resized.rect, loaded.rect)
         assertArrayEquals(expected, loaded.maskContour, 0.00001f)

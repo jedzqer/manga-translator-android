@@ -9,7 +9,6 @@ import com.manga.translate.library.LibraryRepository
 import com.manga.translate.library.LibraryUiCallbacks
 import com.manga.translate.network.executeWithModelResponseRetries
 import com.manga.translate.model.FolderReadingMode
-import com.manga.translate.model.FolderStatus
 import com.manga.translate.model.TranslationLanguage
 import com.manga.translate.model.TranslationMetadata
 import com.manga.translate.model.TranslationResult
@@ -28,9 +27,10 @@ import com.manga.translate.settings.SettingsStore
 import com.manga.translate.storage.ExtractStateStore
 import com.manga.translate.storage.GlossaryStore
 import com.manga.translate.storage.OcrStore
-import com.manga.translate.storage.PageProgressStatus
 import com.manga.translate.storage.TranslationProgressStore
 import com.manga.translate.storage.TranslationStore
+import com.manga.translate.storage.PageProgressStatus
+import com.manga.translate.model.PageTranslationStatus
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -66,6 +66,11 @@ internal data class FolderTranslationTask(
     val onlyTranslateBubbles: Boolean = false
 )
 
+internal fun shouldTranslateNormally(
+    force: Boolean, status: PageProgressStatus?, page: TranslationStore.Summary?
+): Boolean = force || (status != PageProgressStatus.SKIPPED &&
+    (page == null || (page.readable && !page.translated && page.status != PageTranslationStatus.SKIPPED)))
+
 internal class FolderTranslationCoordinator(
     context: Context,
     private val translationPipeline: TranslationPipeline,
@@ -84,7 +89,6 @@ internal class FolderTranslationCoordinator(
 ) {
     private data class PreparedCollectionTask(
         val folder: File,
-        val allImages: List<File>,
         val pendingImages: List<File>,
         val force: Boolean,
         val fullTranslate: Boolean,
@@ -147,48 +151,11 @@ internal class FolderTranslationCoordinator(
         onModelResponseError = { reportModelError(it) == ModelErrorAction.SKIP }
     )
 
-    private suspend fun cacheFolderStatusAfterTranslation(
-        folder: File,
-        translatedImages: List<File>,
-        failed: Boolean
-    ) {
-        if (failed) {
-            preferencesGateway.setCachedFolderStatus(folder, FolderStatus.UNTRANSLATED)
-            return
-        }
-        val currentImages = repository.listImages(folder)
-        val coversFolder = currentImages.isNotEmpty() &&
-            currentImages.map { it.absolutePath }.toSet() ==
-            translatedImages.map { it.absolutePath }.toSet()
-        val pageStates = withContext(Dispatchers.IO) { progressStore.load(folder) }
-        val hasSkippedPage = currentImages.any { image ->
-            pageStates[image.name]?.status == PageProgressStatus.SKIPPED
-        }
-        if (coversFolder && !hasSkippedPage) {
-            preferencesGateway.setCachedFolderStatus(folder, FolderStatus.TRANSLATED)
-        } else if (hasSkippedPage) {
-            preferencesGateway.setCachedFolderStatus(folder, FolderStatus.UNTRANSLATED)
-        } else if (preferencesGateway.getCachedFolderStatus(folder) == null) {
-            preferencesGateway.setCachedFolderStatus(folder, FolderStatus.UNTRANSLATED)
-        }
-    }
-
-    private fun cacheCollectionStatus(collectionFolder: File) {
-        val chapters = repository.listChildFolders(collectionFolder)
-        val translated = chapters.isNotEmpty() && chapters.all { chapter ->
-            preferencesGateway.getCachedFolderStatus(chapter) == FolderStatus.TRANSLATED
-        }
-        preferencesGateway.setCachedFolderStatus(
-            collectionFolder,
-            if (translated) FolderStatus.TRANSLATED else FolderStatus.UNTRANSLATED
-        )
-    }
-
     /**
      * Persists any progress still held in memory. Runs as [NonCancellable] so a
      * user cancellation or a Service teardown still lands the last snapshot.
      */
-    private suspend fun flushPendingProgress() {
+    internal suspend fun flushPendingProgress() {
         withContext(NonCancellable) {
             try {
                 progressStore.flushAll()
@@ -211,6 +178,7 @@ internal class FolderTranslationCoordinator(
         scope: CoroutineScope,
         onTranslateEnabled: (Boolean) -> Unit,
         logMessage: String,
+        forced: List<File>,
         onStartupFailure: (Exception) -> Unit,
         block: suspend CoroutineScope.() -> Unit
     ): Job? {
@@ -223,7 +191,32 @@ internal class FolderTranslationCoordinator(
         onTranslateEnabled(false)
         try {
             AppLogger.log("Library", logMessage)
-            val job = scope.launch(block = block)
+            val job = scope.launch {
+                var started = false
+                try {
+                    val approval = coroutineContext[ImageUploadApproval]
+                    val changes = withContext(Dispatchers.IO) { approval?.changedSources().orEmpty() }
+                    if (changes.isNotEmpty()) {
+                        val names = changes.map { it.substringAfter("/manga_library/") }
+                        val message = appContext.getString(R.string.queue_sources_changed, names.joinToString("\n"))
+                        taskProgress.fail(appContext.getString(R.string.translation_keepalive_title), message)
+                        ui.showToastMessage(appContext.getString(R.string.queue_sources_changed, names.first()))
+                        return@launch
+                    }
+                    val snapshot = coroutineContext[RetranslationSnapshot] ?: withContext(Dispatchers.IO) {
+                        RetranslationSnapshot(translationStore.revisions(forced))
+                    }
+                    withContext(snapshot) {
+                        started = true
+                        block()
+                    }
+                } finally {
+                    if (!started) {
+                        cleanupTranslationState()
+                        onTranslateEnabled(true)
+                    }
+                }
+            }
             activeJob = job
             if (cancellationRequested.get()) {
                 job.cancel(CancellationException(USER_CANCELED_REASON))
@@ -277,7 +270,6 @@ internal class FolderTranslationCoordinator(
             tasks = tasks,
             onTranslateEnabled = onTranslateEnabled,
             onFinished = {
-                cacheCollectionStatus(collectionFolder)
                 ui.refreshImages(collectionFolder)
             }
         )
@@ -314,6 +306,7 @@ internal class FolderTranslationCoordinator(
 
         return beginTranslationJob(scope, onTranslateEnabled,
             "Start translating task batch, ${tasks.size} folders",
+            forced = tasks.filter { it.force }.flatMap { it.images },
             onStartupFailure = { e ->
                 AppLogger.log("Library", "Failed to start batch translation", e)
 
@@ -335,7 +328,6 @@ internal class FolderTranslationCoordinator(
                     val pending = resolvePendingImages(sourceTask.images, sourceTask.force)
                     translatedImages += sourceTask.images.size - pending.size
                     if (pending.isEmpty()) {
-                        cacheFolderStatusAfterTranslation(sourceTask.folder, sourceTask.images, false)
                         reportCollectionProgress(
                             index, tasks.size, translatedImages, totalImages,
                             sourceTask.folder.name, ""
@@ -343,7 +335,7 @@ internal class FolderTranslationCoordinator(
                         continue
                     }
                     val task = PreparedCollectionTask(
-                        sourceTask.folder, sourceTask.images, pending, sourceTask.force,
+                        sourceTask.folder, pending, sourceTask.force,
                         sourceTask.fullTranslate, sourceTask.glossaryProcessingEnabled,
                         sourceTask.useVlDirectTranslate, sourceTask.onlyTranslateBubbles, sourceTask.language
                     )
@@ -374,24 +366,22 @@ internal class FolderTranslationCoordinator(
                     }
                     when (result.status) {
                         CollectionTaskStatus.SUCCESS -> {
-                            cacheFolderStatusAfterTranslation(task.folder, task.allImages, failed = false)
                             translatedImages += task.pendingImages.size
                             translatedFailed += result.failedCount
                         }
                         CollectionTaskStatus.FAILED -> {
-                            cacheFolderStatusAfterTranslation(task.folder, task.allImages, failed = true)
                             translatedImages += task.pendingImages.size
                             translatedFailed += result.failedCount
                             failed = true
                         }
                         CollectionTaskStatus.ABORTED -> {
-                            cacheFolderStatusAfterTranslation(task.folder, task.allImages, failed = true)
                             failed = true
                             break
                         }
                     }
                 }
 
+                if (!failed) translationUnit { }
                 if (failed) {
                     taskProgress.fail(
                         appContext.getString(R.string.translation_keepalive_title),
@@ -455,6 +445,7 @@ internal class FolderTranslationCoordinator(
         }
         return beginTranslationJob(scope, onTranslateEnabled,
             "Start translating folder ${folder.name}, ${images.size} images",
+            forced = if (force) images else emptyList(),
             onStartupFailure = { e ->
                 AppLogger.log("Library", "Failed to start folder translation ${folder.name}", e)
 
@@ -468,8 +459,6 @@ internal class FolderTranslationCoordinator(
             try {
                 val pendingImages = resolvePendingImages(images, force)
                 if (pendingImages.isEmpty()) {
-                    cacheFolderStatusAfterTranslation(folder, images, failed = false)
-
                     taskProgress.complete(
                         appContext.getString(R.string.translation_keepalive_title),
                         appContext.getString(R.string.translation_done)
@@ -527,6 +516,7 @@ internal class FolderTranslationCoordinator(
                 )
                 failed = standardExecution.hasFailures
 
+                if (!failed) translationUnit { }
                 if (failed) {
                     taskProgress.fail(
                         appContext.getString(R.string.translation_keepalive_title),
@@ -543,13 +533,11 @@ internal class FolderTranslationCoordinator(
                     "Folder translation ${if (failed) "completed with failures" else "completed"}: ${folder.name}"
                 )
                 scheduler.finalizeFolderProgress(folder, failed)
-                cacheFolderStatusAfterTranslation(folder, images, failed)
                 ui.refreshImages(folder)
             } catch (e: LlmRequestException) {
                 failed = true
                 AppLogger.log("Library", "Translation aborted for folder ${folder.name}", e)
                 ui.showApiError(e.errorCode.value, e.responseBody)
-                cacheFolderStatusAfterTranslation(folder, images, failed = true)
 
                 taskProgress.fail(
                     appContext.getString(R.string.translation_keepalive_title),
@@ -558,7 +546,6 @@ internal class FolderTranslationCoordinator(
                 ui.refreshImages(folder)
             } catch (e: CancellationException) {
                 if (cancellationRequested.get()) {
-                    cacheFolderStatusAfterTranslation(folder, images, failed = true)
                     AppLogger.log("Library", "Folder translation canceled: ${folder.name}")
 
                     ui.showToast(R.string.translation_canceled)
@@ -573,7 +560,6 @@ internal class FolderTranslationCoordinator(
             } catch (e: Throwable) {
                 AppLogger.log("Library", "Folder translation crashed: ${folder.name}", e)
                 failed = true
-                cacheFolderStatusAfterTranslation(folder, images, failed = true)
 
                 taskProgress.fail(
                     appContext.getString(R.string.translation_keepalive_title),
@@ -607,6 +593,7 @@ internal class FolderTranslationCoordinator(
         }
         return beginTranslationJob(scope, onTranslateEnabled,
             "Start full-page translating folder ${folder.name}, ${images.size} images",
+            forced = if (force) images else emptyList(),
             onStartupFailure = { e ->
                 AppLogger.log("Library", "Failed to start full-page translation ${folder.name}", e)
 
@@ -620,8 +607,6 @@ internal class FolderTranslationCoordinator(
             try {
                 val pendingImages = resolvePendingImages(images, force)
                 if (pendingImages.isEmpty()) {
-                    cacheFolderStatusAfterTranslation(folder, images, failed = false)
-
                     taskProgress.complete(
                         appContext.getString(R.string.translation_keepalive_title),
                         appContext.getString(R.string.translation_done)
@@ -674,6 +659,7 @@ internal class FolderTranslationCoordinator(
                 )
                 failed = failed || fullExecution.hasFailures
 
+                if (!failed) translationUnit { }
                 if (failed) {
                     taskProgress.fail(
                         appContext.getString(R.string.translation_keepalive_title),
@@ -690,10 +676,8 @@ internal class FolderTranslationCoordinator(
                     "Full-page translation ${if (failed) "completed with failures" else "completed"}: ${folder.name}"
                 )
                 scheduler.finalizeFolderProgress(folder, failed)
-                cacheFolderStatusAfterTranslation(folder, images, failed)
                 ui.refreshImages(folder)
             } catch (e: LlmRequestException) {
-                cacheFolderStatusAfterTranslation(folder, images, failed = true)
                 AppLogger.log("Library", "Full-page translation aborted", e)
                 ui.showApiError(e.errorCode.value, e.responseBody)
 
@@ -704,7 +688,6 @@ internal class FolderTranslationCoordinator(
                 ui.refreshImages(folder)
             } catch (e: CancellationException) {
                 if (cancellationRequested.get()) {
-                    cacheFolderStatusAfterTranslation(folder, images, failed = true)
                     AppLogger.log("Library", "Full-page translation canceled: ${folder.name}")
 
                     ui.showToast(R.string.translation_canceled)
@@ -719,7 +702,6 @@ internal class FolderTranslationCoordinator(
             } catch (e: Throwable) {
                 AppLogger.log("Library", "Full-page translation crashed: ${folder.name}", e)
                 failed = true
-                cacheFolderStatusAfterTranslation(folder, images, failed = true)
 
                 taskProgress.fail(
                     appContext.getString(R.string.translation_keepalive_title),
@@ -1067,13 +1049,29 @@ internal class FolderTranslationCoordinator(
         images: List<File>,
         force: Boolean
     ): List<File> = withContext(Dispatchers.IO) {
-        if (force) {
-            images
-        } else {
-            images.filterNot {
+        translationUnit { }
+        val outcomes = currentCoroutineContext()[TaskOutcomes]
+        val recovery = currentCoroutineContext()[TranslationPause]?.recovery ?: Recovery.NORMAL
+        if (recovery == Recovery.NORMAL) {
+            val folders = if (force) emptyList() else images.map { it.absoluteFile.parentFile!! }.distinct()
+            val summaries = folders.associateWith(translationStore::summaries)
+            val records = folders.associateWith { progressStore.load(it) }
+            return@withContext images.filter { image ->
                 currentCoroutineContext().ensureActive()
-                translationPipeline.hasValidTranslation(it)
+                val parent = image.absoluteFile.parentFile!!
+                val pending = shouldTranslateNormally(force, records[parent]?.get(image.name)?.status, summaries[parent]?.get(image.name))
+                if (!pending) outcomes?.record(image, TaskOutcomes.Outcome.KEPT)
+                pending
             }
+        }
+        val records = if (images.isNotEmpty()) {
+            progressStore.load(requireNotNull(images.first().parentFile))
+        } else emptyMap()
+        images.filter { image ->
+            currentCoroutineContext().ensureActive()
+            val pending = image.isFile && image.canRead() && translationPipeline.canRecover(image, records[image.name]?.status, recovery)
+            if (!pending) outcomes?.record(image, TaskOutcomes.Outcome.KEPT)
+            pending
         }
     }
 

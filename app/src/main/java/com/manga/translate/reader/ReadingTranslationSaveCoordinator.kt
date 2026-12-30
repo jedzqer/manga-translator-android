@@ -28,7 +28,7 @@ internal class ReadingTranslationSaveCoordinator(
         val imageFile: File,
         val result: TranslationResult,
         val revision: Long,
-        val completion: CompletableDeferred<Result<File>>
+        val completion: CompletableDeferred<Result<Unit>>
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -41,12 +41,8 @@ internal class ReadingTranslationSaveCoordinator(
         for (request in requests) {
             try {
                 val isCurrent = latestRevision[request.identity.absolutePath] == request.revision
-                val saved = if (isCurrent) {
-                    translationStore.save(request.imageFile, request.result)
-                } else {
-                    translationStore.translationFileFor(request.imageFile)
-                }
-                request.completion.complete(Result.success(saved))
+                if (isCurrent) translationStore.save(request.imageFile, request.result)
+                request.completion.complete(Result.success(Unit))
                 if (isCurrent) {
                     withContext(Dispatchers.Main.immediate) { onSaved(request.identity) }
                 }
@@ -59,9 +55,9 @@ internal class ReadingTranslationSaveCoordinator(
         }
     }
 
-    fun submit(imageFile: File, result: TranslationResult): kotlinx.coroutines.Deferred<Result<File>> {
+    fun submit(imageFile: File, result: TranslationResult): kotlinx.coroutines.Deferred<Result<Unit>> {
         val identity = ReadingPageIdentity(imageFile.absolutePath)
-        val completion = CompletableDeferred<Result<File>>()
+        val completion = CompletableDeferred<Result<Unit>>()
         val revision = revisions.incrementAndGet()
         synchronized(this) {
             if (pending == 0) idle = CompletableDeferred()

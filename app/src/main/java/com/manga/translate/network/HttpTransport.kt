@@ -71,9 +71,12 @@ internal class HttpTransport(httpClient: OkHttpClient = OkHttpClient()) {
         request: Request,
         timeoutMs: Int,
         writeTimeoutMs: Int = timeoutMs,
+        pinDestination: Boolean = false,
         consume: (Response) -> T
     ): T {
-        val client = getOrBuildClient(timeoutMs, writeTimeoutMs)
+        val base = getOrBuildClient(timeoutMs, writeTimeoutMs)
+        // A redirect must not replay user content or credentials outside the approved route.
+        val client = if (pinDestination) base.newBuilder().followRedirects(false).build() else base
         return executeCallCancellable(client.newCall(request), consume)
     }
 

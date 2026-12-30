@@ -260,7 +260,12 @@ class FloatingTranslationView @JvmOverloads constructor(
         super.onAttachedToWindow()
         if (!isInEditMode) {
             stopObservingTypesetting = context.appContainer.libraryPreferencesGateway.observeTypesettingChanges { folder ->
-                if (sourceImageFile?.parentFile == folder) setSourceImageFile(sourceImageFile, previousSourceFile, nextSourceFile)
+                if (sourceImageFile?.parentFile == folder) {
+                    bubbleColorCache.clear()
+                    cancelBubbleColorJobs()
+                    setSourceImageFile(sourceImageFile, previousSourceFile, nextSourceFile)
+                    requestFullRedraw()
+                }
             }
             setSourceImageFile(sourceImageFile, previousSourceFile, nextSourceFile)
         }
@@ -1169,7 +1174,10 @@ class FloatingTranslationView @JvmOverloads constructor(
         val plan = BubbleTextAvoidance(textLayoutCache, layoutMode, textPaint, Layout.Alignment.ALIGN_CENTER)
         for ((index, bubble) in bubbles.withIndex()) {
             if (!bubble.hasDisplayText()) continue
-            val offset = offsets[bubbleIdentity(bubble)] ?: (0f to 0f)
+            val key = bubbleIdentity(bubble)
+            val region = if (typesetting && !editMode) typesetRegions?.get(key)?.region else null
+            if (region != null && typesetOverlays.patch(key, region)?.keepOriginal == true) continue
+            val offset = offsets[key] ?: (0f to 0f)
             val shrink = resolveBubbleShrinkPercent(bubble)
             val geometry = resolveBubblePath(bubble, offset, shrink) ?: continue
             val moved = RectF(bubble.rect).apply { offset(offset.first, offset.second) }
@@ -1191,6 +1199,9 @@ class FloatingTranslationView @JvmOverloads constructor(
         val offset = offsets[key] ?: (0f to 0f)
         val currentRegion = if (typesetting && !previewsTypesetGeometry(key)) typesetRegions?.get(key)?.region else null
         val patch = currentRegion?.let { typesetOverlays.patch(key, it) }
+        // Pending repairs must not start the separate auto-adapt line detector, or briefly
+        // paint over a region that was explicitly kept in the original language.
+        if (!editMode && currentRegion != null && !deferTypesetting && (patch == null || patch.keepOriginal)) return
         val ink = patch?.ink
         val typeset = patch?.bitmap != null
         val shrinkPercent = resolveBubbleShrinkPercent(bubble)

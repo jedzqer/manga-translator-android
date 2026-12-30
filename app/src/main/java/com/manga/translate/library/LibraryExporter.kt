@@ -57,9 +57,9 @@ internal class LibraryExporter(
     var pendingExportIsCollection = false
         private set
     private var pendingExportThreads = loadExportThreads()
-    private var pendingExportFormat: ExportFormat = loadExportFormatDefault()
+    private var pendingExportFormat: ExportFormat = getExportFormat()
 
-    fun getExportFormat(): ExportFormat = loadExportFormatDefault()
+    fun getExportFormat(): ExportFormat = preferencesGateway.getExportFormat()
     fun isExportActiveFor(folder: File): Boolean = exportTaskHost.isExportActiveFor(folder)
     fun buildExportRootPreview(): String {
         val treeUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -141,7 +141,7 @@ internal class LibraryExporter(
         pendingExportIsCollection = false
         pendingExportThreads = normalizeExportThreads(exportThreads)
         pendingExportFormat = exportFormat
-        preferencesGateway.setExportPreferences(pendingExportThreads, pendingExportFormat.name)
+        preferencesGateway.setExportPreferences(pendingExportThreads, pendingExportFormat)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val treeUri = preferencesGateway.getExportTreeUri()
             if (treeUri == null || !preferencesGateway.hasExportPermission(treeUri)) {
@@ -204,7 +204,7 @@ internal class LibraryExporter(
         pendingExportIsCollection = true
         pendingExportThreads = normalizeExportThreads(exportThreads)
         pendingExportFormat = exportFormat
-        preferencesGateway.setExportPreferences(pendingExportThreads, pendingExportFormat.name)
+        preferencesGateway.setExportPreferences(pendingExportThreads, pendingExportFormat)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val treeUri = preferencesGateway.getExportTreeUri()
             if (treeUri == null || !preferencesGateway.hasExportPermission(treeUri)) {
@@ -1343,18 +1343,6 @@ internal class LibraryExporter(
     private fun loadExportThreads(): Int {
         val saved = preferencesGateway.getExportThreads(DEFAULT_EXPORT_THREADS)
         return normalizeExportThreads(saved)
-    }
-
-    private fun loadExportFormatDefault(): ExportFormat {
-        val saved = preferencesGateway.getExportFormat(null)
-        if (!saved.isNullOrBlank()) {
-            return runCatching { ExportFormat.valueOf(saved) }.getOrDefault(ExportFormat.IMAGE_DIR)
-        }
-        return if (preferencesGateway.isLegacyCbzExportEnabled()) {
-            ExportFormat.CBZ
-        } else {
-            ExportFormat.IMAGE_DIR
-        }
     }
 
     private fun normalizeExportThreads(value: Int): Int {

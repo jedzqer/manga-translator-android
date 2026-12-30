@@ -33,21 +33,24 @@ internal class ReaderTypesetOverlays<K>(private val context: Context, private va
             try {
                 val patch = context.appContainer.typesetOverlays.patch(file, region)
                 if (entries[key] === entry) {
-                    entry.patch = patch
+                    entry.patch = patch ?: TypesetOverlays.Patch(null, region.bounds, null, keepOriginal = true)
+                    if (patch == null) Toast.makeText(context, R.string.typeset_no_result, Toast.LENGTH_SHORT).show()
                     redraw()
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                reportFailure(e)
+                reportFailure(entry, e)
             } catch (e: LinkageError) {
-                reportFailure(e)
+                reportFailure(entry, e)
             }
         }
         return entry.patch
     }
 
-    private fun reportFailure(error: Throwable) {
+    private fun reportFailure(entry: Entry, error: Throwable) {
+        entry.patch = TypesetOverlays.Patch(null, entry.region.bounds, null, keepOriginal = true)
+        redraw()
         AppLogger.log("Typesetting", "Could not rebuild reader overlay", error)
         Toast.makeText(context, R.string.typeset_failed, Toast.LENGTH_SHORT).show()
     }

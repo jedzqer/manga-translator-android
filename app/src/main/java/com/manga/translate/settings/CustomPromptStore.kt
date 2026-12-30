@@ -22,15 +22,8 @@ class CustomPromptStore(context: Context) {
         "custom_prompt:" + PromptAssetResolver.promptInterfaceLanguageKey(context) + ":" +
             PromptAssetResolver.resolve(context, asset)
 
-    /** Before prompt storage was scoped by interface language, the target language formed the key. */
-    private fun legacyKey(context: Context, asset: String) =
-        "custom_prompt:" + PromptAssetResolver.translationTargetKey(context) + ":" +
-            PromptAssetResolver.resolve(context, asset)
-
     private fun override(context: Context, asset: String): String? =
         prefs.getString(key(context, asset), null)
-            ?: legacyKey(context, asset).takeIf { it != key(context, asset) }
-                ?.let { prefs.getString(it, null) }
 
     fun read(context: Context, asset: String): String = readSource(context, asset).text
 
@@ -68,8 +61,7 @@ class CustomPromptStore(context: Context) {
 
     fun save(context: Context, asset: String, text: String) {
         val normalized = validate(text, builtIn(context, asset))
-        check(prefs.edit().remove(legacyKey(context, asset))
-            .putString(key(context, asset), normalized).commit())
+        check(prefs.edit().putString(key(context, asset), normalized).commit())
     }
 
     /** Validate the entire package before committing any language-scoped overrides. */
@@ -123,7 +115,7 @@ class CustomPromptStore(context: Context) {
     }
 
     fun reset(context: Context, asset: String) {
-        check(prefs.edit().remove(key(context, asset)).remove(legacyKey(context, asset)).commit())
+        check(prefs.edit().remove(key(context, asset)).commit())
     }
 
     companion object {

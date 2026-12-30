@@ -3,8 +3,7 @@ package com.manga.translate.settings
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
-import com.manga.translate.R
-import com.manga.translate.platform.AppLogger
+import com.manga.translate.storage.putValue
 import java.io.File
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,46 +11,52 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.json.JSONArray
 import org.json.JSONObject
 
-internal class SettingsStoreStorage(context: Context) {
+internal class SettingsStoreStorage(
+    context: Context,
+    val vault: CredentialVault = CredentialVault(context.applicationContext)
+) {
     val appContext = context.applicationContext
     val prefs = appContext.getSharedPreferences(SettingsStore.PREFS_NAME, Context.MODE_PRIVATE)
     val aiProviderProfilesFile = File(appContext.filesDir, SettingsStore.AI_PROVIDER_PROFILES_FILE_NAME)
     val settingsObserver = getObservationHub(prefs)
 
+    var canMigrateCatalog = true
+    private val locked = mutableMapOf<String, String>()
+
+    @Synchronized fun readCredential(key: String): String {
+        val scope = CredentialFields.legacyScope(key) { prefs.getString(it, null).orEmpty() }
+        val value = prefs.getString(key, null).orEmpty()
+        return try {
+            vault.open(scope, value).also { locked.remove(scope) }
+        } catch (_: Exception) {
+            canMigrateCatalog = false
+            locked[scope] = value
+            ""
+        }
+    }
+    @Synchronized fun sealCredential(key: String, url: String, format: String, value: String): String {
+        val scope = CredentialFields.scope(key, url, format)
+        if (value.isEmpty()) locked[scope]?.takeIf { it == prefs.getString(key, null) }?.let { return it }
+        return vault.seal(scope, value)
+    }
+
     fun editSettings(
         changedKeys: Set<String>,
         operation: SharedPreferences.Editor.() -> Unit
     ) {
-        prefs.edit(action = operation)
+        if (AiModelCatalogStore.KEY in changedKeys || changedKeys.any { it in CredentialFields.legacy }) {
+            synchronized(CredentialFields) {
+                prefs.commitOrRestore(prefs.edit().apply(operation), changedKeys)
+                vault.prune(appContext)
+            }
+        } else prefs.edit(action = operation)
         settingsObserver.publish(changedKeys)
     }
 
     fun notifyImportedSettings() {
         settingsObserver.publish(prefs.all.keys + SettingsStore.KEY_AI_PROVIDER_PROFILES_STATE)
-    }
-
-    fun parseVersionedArrayPayload(
-        raw: String,
-        arrayKey: String,
-        label: String
-    ): JSONArray {
-        val normalized = raw.trimStart()
-        if (normalized.startsWith("[")) {
-            return JSONArray(raw)
-        }
-        val root = JSONObject(raw)
-        val version = when {
-            !root.has("version") -> SettingsStore.LEGACY_SETTINGS_JSON_VERSION
-            else -> root.optInt("version", SettingsStore.LEGACY_SETTINGS_JSON_VERSION)
-        }
-        if (version !in SettingsStore.LEGACY_SETTINGS_JSON_VERSION..SettingsStore.SETTINGS_JSON_SCHEMA_VERSION) {
-            AppLogger.log("SettingsStore", "Skip $label for unsupported version=$version")
-            return JSONArray()
-        }
-        return root.optJSONArray(arrayKey) ?: JSONArray()
     }
 
     fun readDoubleOptional(key: String): Double? {
@@ -66,6 +71,23 @@ internal class SettingsStoreStorage(context: Context) {
         val value = prefs.getString(key, null)
         if (value.isNullOrBlank()) return null
         return value.toIntOrNull()
+    }
+}
+
+/** A failed SharedPreferences commit can already have replaced its in-process map. */
+internal fun SharedPreferences.commitOrRestore(editor: SharedPreferences.Editor, keys: Set<String>? = null) {
+    val before = all
+    try {
+        check(editor.commit()) { "Preference write failed" }
+    } catch (failure: Exception) {
+        val rollback = edit()
+        if (keys == null) rollback.clear()
+        for (key in keys ?: before.keys) {
+            val value = before[key]
+            if (value == null) rollback.remove(key) else rollback.putValue(key, value)
+        }
+        runCatching { check(rollback.commit()) }.onFailure { failure.addSuppressed(it) }
+        throw failure
     }
 }
 

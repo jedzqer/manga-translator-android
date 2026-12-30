@@ -14,6 +14,7 @@ import com.manga.translate.ocr.BubbleTextRecognizer
 import com.manga.translate.ocr.OcrEngineRegistry
 import com.manga.translate.reader.ReadingEmptyBubbleCoordinator
 import com.manga.translate.settings.SettingsStore
+import com.manga.translate.storage.BackupPreferences
 import com.manga.translate.storage.CrashStateStore
 import com.manga.translate.storage.ExtractStateStore
 import com.manga.translate.storage.FloatingTranslationCacheStore
@@ -29,13 +30,12 @@ import com.manga.translate.translation.PendingBubbleRetranslator
 import com.manga.translate.translation.TextBubbleTranslationCoordinator
 import com.manga.translate.translation.TranslationPipeline
 import com.manga.translate.translation.TranslationStrategyResolver
-import java.lang.ref.WeakReference
-import java.util.concurrent.CopyOnWriteArrayList
+import com.manga.translate.detection.PageRegionDetector
 
 internal class AppContainer(private val appContext: Context) {
-    private val translationPipelines = CopyOnWriteArrayList<WeakReference<TranslationPipeline>>()
     val customPromptStore = com.manga.translate.settings.CustomPromptStore(appContext)
     val settingsStore = SettingsStore(appContext)
+    val pageRegionDetector = PageRegionDetector(appContext, settingsStore)
     val crashStateStore = CrashStateStore(appContext)
     val updateIgnoreStore = UpdateIgnoreStore(appContext)
     val readingProgressStore = ReadingProgressStore(appContext)
@@ -46,13 +46,13 @@ internal class AppContainer(private val appContext: Context) {
     val typesetOverlays = com.manga.translate.rendering.TypesetOverlays(appContext)
     val localModelMemoryManager = LocalModelMemoryManager {
         typesetOverlays.releaseModel()
-        releasePipelineModels()
+        pageRegionDetector.releaseLoadedDetectors()
         ocrEngineRegistry.releaseLoadedEngines()
         OnnxRuntimeSupport.closeCachedSessions()
     }
     val bubbleTextRecognizer =
         com.manga.translate.ocr.BubbleTextRecognizer(llmClient, ocrEngineRegistry)
-    val translationStore = TranslationStore(java.io.File(appContext.cacheDir, "library_status"))
+    val translationStore = TranslationStore(appContext)
     val ocrStore = OcrStore()
     val glossaryStore = GlossaryStore()
     val extractStateStore = ExtractStateStore()
@@ -60,7 +60,7 @@ internal class AppContainer(private val appContext: Context) {
     val floatingTranslationCacheStore = FloatingTranslationCacheStore(appContext)
     val vlPageTranslationCoordinator = com.manga.translate.translation.VlPageTranslationCoordinator(llmClient, floatingTranslationCacheStore)
     val textBubbleTranslationCoordinator = TextBubbleTranslationCoordinator(llmClient = llmClient)
-    private val libraryPrefs = appContext.getSharedPreferences(LIBRARY_PREFS_NAME, Context.MODE_PRIVATE)
+    private val libraryPrefs = appContext.getSharedPreferences(BackupPreferences.LIBRARY, Context.MODE_PRIVATE)
 
     val libraryPreferencesGateway = LibraryPreferencesGateway(appContext, libraryPrefs, libraryRepository)
     val folderTypesetter = com.manga.translate.library.FolderTypesetter(libraryRepository, translationStore, settingsStore, typesetOverlays, libraryPreferencesGateway)
@@ -79,22 +79,10 @@ internal class AppContainer(private val appContext: Context) {
             bubbleTextRecognizer = bubbleTextRecognizer,
             textBubbleTranslationCoordinator = textBubbleTranslationCoordinator,
             vlPageTranslationCoordinator = vlPageTranslationCoordinator,
-            strategyResolver = translationStrategyResolver
-        ).also { pipeline ->
-            translationPipelines.add(WeakReference(pipeline))
-        }
-    }
-
-    private fun releasePipelineModels() {
-        translationPipelines.removeAll { reference ->
-            val pipeline = reference.get()
-            if (pipeline == null) {
-                true
-            } else {
-                pipeline.releaseLoadedModels()
-                false
-            }
-        }
+            strategyResolver = translationStrategyResolver,
+            pageRegionDetector = pageRegionDetector,
+            ownsDetector = false
+        )
     }
 
     fun createFolderTranslationCoordinator(
@@ -165,9 +153,6 @@ internal class AppContainer(private val appContext: Context) {
         )
     }
 
-    companion object {
-        private const val LIBRARY_PREFS_NAME = "library_prefs"
-    }
 }
 
 internal val Context.appContainer: AppContainer

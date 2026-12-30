@@ -55,9 +55,10 @@ internal class FloatingBitmapController {
      * early-return / stale-generation path releases it.
      */
     fun discardTransientCapture(capture: Bitmap?) {
-        if (capture != null && capture !== sessionBitmap) {
+        if (capture == null) return
+        if (capture !== sessionBitmap) {
             capture.recycleSafely()
-        } else if (capture === sessionBitmap) {
+        } else {
             // This branch should never be reached under the correct calling convention
             // (caller must null the local reference immediately after adoptSessionFrame).
             // If hit, a caller forgot to null the reference, violating the ownership contract.

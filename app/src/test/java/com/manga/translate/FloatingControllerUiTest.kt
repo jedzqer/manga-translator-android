@@ -11,13 +11,21 @@ import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
+import com.manga.translate.di.appContainer
 import com.manga.translate.floating.FloatingBallOverlayService
 import com.manga.translate.floating.FloatingWindowController
 import com.manga.translate.floating.createFloatingControllerContext
 import com.manga.translate.floating.floatingControllerButtonTextColor
 import com.manga.translate.model.ThemeMode
+import com.manga.translate.model.TranslationLanguage
+import com.manga.translate.settings.AiModelCatalog
+import com.manga.translate.settings.AiProvider
+import com.manga.translate.settings.ModelCapabilities
+import com.manga.translate.settings.SavedAiModel
 import com.manga.translate.settings.SettingsStore
 import com.manga.translate.theming.ThemePaletteRuntime
+import com.manga.translate.translation.ImageUploadApproval
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,6 +45,49 @@ class FloatingControllerUiTest {
 
     @Test @Config(qualifiers = "pt-rBR-w480dp-h320dp-notnight")
     fun landscapeMenuStaysWithinScreen() = checkMenu()
+
+    @Test fun languageSelectionAppliesLocalRouteAndConfirmsImageUpload() {
+        val controller = Robolectric.buildService(FloatingBallOverlayService::class.java).create()
+        val service = controller.get()
+        val store = service.appContainer.settingsStore
+        val provider = AiProvider(url = "https://ocr.test", key = "test")
+        val model = SavedAiModel(provider.id, "vision", capabilities = ModelCapabilities(vision = true))
+        val local = store.loadOcrApiSettings().copy(useLocalOcr = true, apiSupplementEnabled = false)
+        try {
+            store.aiCatalog.update { AiModelCatalog(listOf(provider), listOf(model), ocr = model.id) }
+            store.saveFloatingTranslateApiSettings(store.loadFloatingTranslateApiSettings().copy(useVlDirectTranslate = false))
+            store.saveOcrApiSettings(local)
+
+            selectLanguage(service, TranslationLanguage.KO_TO_ZH)
+            assertNull(field<AlertDialog?>(service, "extrasDialog"))
+            assertEquals(TranslationLanguage.KO_TO_ZH, field<TranslationLanguage>(service, "activeTranslationLanguage"))
+            val localApproval = field<ImageUploadApproval>(service, "approvedImages")
+
+            store.saveOcrApiSettings(local.copy(apiSupplementEnabled = true))
+            selectLanguage(service, TranslationLanguage.EN_TO_ZH)
+            val uploadDialog = field<AlertDialog>(service, "extrasDialog")
+            assertEquals(service.getString(R.string.ocr_path_supplement), uploadDialog.findViewById<TextView>(android.R.id.message)?.text)
+            uploadDialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(TranslationLanguage.KO_TO_ZH, field<TranslationLanguage>(service, "activeTranslationLanguage"))
+            assertEquals(localApproval, field<ImageUploadApproval>(service, "approvedImages"))
+
+            selectLanguage(service, TranslationLanguage.EN_TO_ZH)
+            field<AlertDialog>(service, "extrasDialog").getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(TranslationLanguage.EN_TO_ZH, field<TranslationLanguage>(service, "activeTranslationLanguage"))
+            assertTrue(field<ImageUploadApproval>(service, "approvedImages").allowsUpload(store.loadResolvedOcrApiSettings()))
+
+            selectLanguage(service, TranslationLanguage.RU_TO_ZH)
+            val unavailableDialog = field<AlertDialog>(service, "extrasDialog")
+            assertEquals(service.getString(R.string.ocr_path_unsupported), unavailableDialog.findViewById<TextView>(android.R.id.message)?.text)
+            unavailableDialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(TranslationLanguage.EN_TO_ZH, field<TranslationLanguage>(service, "activeTranslationLanguage"))
+        } finally {
+            controller.destroy()
+        }
+    }
 
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     @Test fun opacityChangesReachExistingOverlay() {
@@ -187,6 +238,13 @@ class FloatingControllerUiTest {
     private fun invoke(service: FloatingBallOverlayService, name: String) =
         FloatingBallOverlayService::class.java.getDeclaredMethod(name)
             .apply { isAccessible = true }.invoke(service)
+
+    private fun selectLanguage(service: FloatingBallOverlayService, language: TranslationLanguage) {
+        invoke(service, "showLanguageOptions")
+        val list = field<AlertDialog>(service, "extrasDialog").listView
+        list.performItemClick(null, language.ordinal, list.adapter.getItemId(language.ordinal))
+        shadowOf(Looper.getMainLooper()).idle()
+    }
 
     @Suppress("UNCHECKED_CAST")
     private fun <T> field(service: FloatingBallOverlayService, name: String): T =

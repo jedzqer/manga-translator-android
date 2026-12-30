@@ -49,11 +49,9 @@ internal class ProviderProfileStore(
         val raw = storage.prefs.getString(SettingsStore.KEY_CUSTOM_REQUEST_PARAMETERS, null).orEmpty()
         if (raw.isBlank()) return emptyList()
         return runCatching {
-            val array = storage.parseVersionedArrayPayload(
-                raw = raw,
-                arrayKey = "items",
-                label = SettingsStore.KEY_CUSTOM_REQUEST_PARAMETERS
-            )
+            val root = JSONObject(raw)
+            require(root.getInt("version") == SettingsStore.REQUEST_PARAMETERS_VERSION)
+            val array = root.getJSONArray("items")
             buildList {
                 for (index in 0 until array.length()) {
                     val item = array.optJSONObject(index) ?: continue
@@ -90,44 +88,30 @@ internal class ProviderProfileStore(
             putString(
                 SettingsStore.KEY_CUSTOM_REQUEST_PARAMETERS,
                 JSONObject()
-                    .put("version", SettingsStore.SETTINGS_JSON_SCHEMA_VERSION)
+                    .put("version", SettingsStore.REQUEST_PARAMETERS_VERSION)
                     .put("items", array)
                     .toString()
             )
         }
     }
 
+    private var credentialsUnavailable = false
+
     fun loadAiProviderProfilesState(): AiProviderProfilesState {
-        val raw = runCatching {
-            if (storage.aiProviderProfilesFile.exists()) {
-                storage.aiProviderProfilesFile.readText()
-            } else {
-                ""
+        val empty = AiProviderProfilesState(activeProfileName = null, profiles = emptyList())
+        return try {
+            if (!storage.aiProviderProfilesFile.exists()) {
+                credentialsUnavailable = false
+                return empty
             }
-        }.getOrDefault("")
-        if (raw.isBlank()) {
-            return AiProviderProfilesState(activeProfileName = null, profiles = emptyList())
-        }
-        return runCatching {
-            val root = JSONObject(raw)
-            val version = when {
-                !root.has("version") -> SettingsStore.LEGACY_SETTINGS_JSON_VERSION
-                else -> root.optInt("version", SettingsStore.LEGACY_SETTINGS_JSON_VERSION)
+            val root = JSONObject(storage.aiProviderProfilesFile.readText())
+            require(root.opt("version") == SettingsStore.PROVIDER_PROFILES_VERSION)
+            CredentialFields.profiles(root, storage.vault::open)
+            val profilesJson = root.getJSONArray("profiles")
+            val profiles = List(profilesJson.length()) { index ->
+                requireNotNull(parseAiProviderProfile(profilesJson.getJSONObject(index)))
             }
-            if (version !in SettingsStore.LEGACY_SETTINGS_JSON_VERSION..SettingsStore.SETTINGS_JSON_SCHEMA_VERSION) {
-                AppLogger.log(
-                    "SettingsStore",
-                    "Skip ai provider profiles for unsupported version=$version"
-                )
-                return AiProviderProfilesState(activeProfileName = null, profiles = emptyList())
-            }
-            val profilesJson = root.optJSONArray("profiles") ?: JSONArray()
-            val profiles = buildList {
-                for (index in 0 until profilesJson.length()) {
-                    val item = profilesJson.optJSONObject(index) ?: continue
-                    parseAiProviderProfile(item)?.let(::add)
-                }
-            }
+            require(profiles.distinctBy { it.name }.size == profiles.size)
             val activeProfileName = root.optString("activeProfileName").trim().ifBlank { null }
             val normalizedActive = activeProfileName?.takeIf { active ->
                 profiles.any { it.name == active }
@@ -135,8 +119,14 @@ internal class ProviderProfileStore(
             AiProviderProfilesState(
                 activeProfileName = normalizedActive,
                 profiles = profiles.sortedBy { it.name.lowercase() }
-            )
-        }.getOrDefault(AiProviderProfilesState(activeProfileName = null, profiles = emptyList()))
+            ).also { credentialsUnavailable = false }
+        } catch (_: Exception) {
+            // The file still owns these profiles. Do not materialize a partial catalog or overwrite it.
+            credentialsUnavailable = true
+            storage.canMigrateCatalog = false
+            AppLogger.error("Settings", "Provider profile read failed, migration deferred")
+            empty
+        }
     }
 
     fun saveCurrentAsAiProviderProfile(name: String): Boolean {
@@ -223,9 +213,9 @@ internal class ProviderProfileStore(
         return profile.maxConcurrency >= 1
     }
 
-    private fun writeAiProviderProfilesState(state: AiProviderProfilesState): Boolean {
+    private fun writeAiProviderProfilesState(state: AiProviderProfilesState): Boolean = synchronized(CredentialFields) {
         val root = JSONObject()
-        root.put("version", SettingsStore.SETTINGS_JSON_SCHEMA_VERSION)
+        root.put("version", SettingsStore.PROVIDER_PROFILES_VERSION)
         root.put("activeProfileName", state.activeProfileName.orEmpty())
         val profilesArray = JSONArray()
         state.profiles
@@ -234,10 +224,13 @@ internal class ProviderProfileStore(
                 profilesArray.put(serializeAiProviderProfile(profile))
             }
         root.put("profiles", profilesArray)
+        if (credentialsUnavailable) return false
+        runCatching { CredentialFields.profiles(root, storage.vault::seal) }.getOrElse { return false }
         if (!profileFileWriter.write(storage.aiProviderProfilesFile, root.toString())) {
             AppLogger.log("Settings", "Failed to write AI provider profiles")
             return false
         }
+        storage.vault.prune(storage.appContext)
         storage.settingsObserver.publish(setOf(SettingsStore.KEY_AI_PROVIDER_PROFILES_STATE))
         return true
     }
@@ -269,7 +262,6 @@ internal class ProviderProfileStore(
                     .put("modelName", profile.ocrSettings.modelName)
                     .put("timeoutSeconds", profile.ocrSettings.timeoutSeconds)
                     .put("apiOcrConcurrencyLimit", profile.ocrSettings.apiOcrConcurrencyLimit)
-                    .put("localOcrConcurrencyLimit", profile.ocrSettings.localOcrConcurrencyLimit)
                     .put("ocrApiFormat", profile.ocrSettings.ocrApiFormat.prefValue)
             )
             .put(
@@ -426,7 +418,6 @@ internal class ProviderProfileStore(
                     SettingsStore.MIN_OCR_API_CONCURRENCY,
                     SettingsStore.MAX_OCR_API_CONCURRENCY
                 ),
-                localOcrConcurrencyLimit = SettingsStore.DEFAULT_LOCAL_OCR_CONCURRENCY,
                 ocrApiFormat = OcrApiFormat.fromPref(ocrApiFormatPref)
             ),
             floatingTranslateSettings = FloatingTranslateApiSettings(
@@ -443,24 +434,14 @@ internal class ProviderProfileStore(
                 useVlDirectTranslate = floatingJson.optBoolean("useVlDirectTranslate", false),
                 ocrConcurrencyLimit = floatingJson.optInt(
                     "ocrConcurrencyLimit",
-                    if (floatingJson.has("vlTranslateConcurrency")) {
-                        floatingJson.optInt(
-                            "vlTranslateConcurrency",
-                            SettingsStore.DEFAULT_FLOATING_OCR_CONCURRENCY
-                        )
-                    } else {
-                        SettingsStore.DEFAULT_FLOATING_OCR_CONCURRENCY
-                    }
+                    SettingsStore.DEFAULT_FLOATING_OCR_CONCURRENCY
                 ).coerceIn(
                     SettingsStore.MIN_FLOATING_OCR_CONCURRENCY,
                     SettingsStore.MAX_FLOATING_OCR_CONCURRENCY
                 ),
                 aiApiConcurrencyLimit = floatingJson.optInt(
                     "aiApiConcurrencyLimit",
-                    floatingJson.optInt(
-                        "vlTranslateConcurrency",
-                        SettingsStore.DEFAULT_FLOATING_AI_API_CONCURRENCY
-                    )
+                    SettingsStore.DEFAULT_FLOATING_AI_API_CONCURRENCY
                 ).coerceIn(
                     SettingsStore.MIN_FLOATING_AI_API_CONCURRENCY,
                     SettingsStore.MAX_FLOATING_AI_API_CONCURRENCY
@@ -512,7 +493,7 @@ internal class ProviderProfileStore(
                 maxOutputTokens = llmJson.optOptionalInt("maxOutputTokens"),
                 enableThinking = if (llmJson.isNull("enableThinking")) null
                     else llmJson.optBoolean("enableThinking"),
-                thinkingLength = parseThinkingLength(llmJson),
+                thinkingLength = ThinkingLength.fromPref(llmJson.optStringOrNull("thinkingLength")),
                 frequencyPenalty = llmJson.optOptionalDouble("frequencyPenalty"),
                 presencePenalty = llmJson.optOptionalDouble("presencePenalty")
             ),
@@ -533,13 +514,4 @@ internal class ProviderProfileStore(
             }
         )
     }
-
-    private fun parseThinkingLength(llmJson: JSONObject): ThinkingLength {
-        val stored = llmJson.optStringOrNull("thinkingLength")
-        if (!stored.isNullOrBlank()) {
-            return ThinkingLength.fromPref(stored)
-        }
-        return ThinkingLength.fromLegacyBudget(llmJson.optOptionalInt("thinkingBudget"))
-    }
-
 }

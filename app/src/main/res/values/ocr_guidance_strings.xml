@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ocr_path_local">本地识别（PP-OCRv6），只发送文字翻译。</string>
+    <string name="ocr_path_korean">本地韩语识别，只发送文字翻译。</string>
+    <string name="ocr_path_api">API 识别会上传图片，可能收费。继续吗？</string>
+    <string name="ocr_path_supplement">本地识别，低置信度区域会上传图片给 API 补充识别，可能收费。继续吗？</string>
+    <string name="ocr_path_vl">视觉模型直接翻译，将上传图片，可能收费。继续吗？</string>
+    <string name="ocr_path_no_vl">请先在设置中选择支持图片输入的视觉模型。</string>
+    <string name="ocr_path_no_api">请在设置中为 API OCR 选择支持图片输入的模型，并填写地址和密钥。</string>
+    <string name="ocr_path_unsupported">本地无法识别俄语。请在设置中配置并启用 API OCR，或改选语言。</string>
+    <string name="ocr_path_alternative">本地无法识别俄语。请启用 API OCR 或已配置的视觉直译。</string>
+    <string name="ocr_hint_change">多个气泡可能是%1$s。要从下次翻译起改用该原文语言吗？当前任务和已有译文不变。如需替换译文，请主动重译。</string>
+    <string name="ocr_hint_cyrillic">多个气泡含西里尔字母。请核对原文语言，不会自动切换。</string>
+</resources>

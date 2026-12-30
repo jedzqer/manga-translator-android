@@ -1,0 +1,12 @@
+<resources>
+    <string name="typeset_again">重新嵌字</string>
+    <string name="typeset_page">重新嵌字本頁</string>
+    <string name="typeset_smart">智慧</string>
+    <string name="typeset_fast">快速</string>
+    <string name="typeset_hint">僅用原圖和現有譯文重建此資料夾，不會重新翻譯。快速模式會嘗試填滿純色氣泡，複雜區域仍用智慧修補。重建會重設保留原文的選擇。</string>
+    <string name="typeset_keep_hint">本頁重新嵌字 · 勾選保留原文的區域（重建或清除快取後重設）</string>
+    <string name="typeset_enable_first">請先在漫畫庫為此資料夾開啟一鍵嵌字。</string>
+    <string name="typeset_page_empty">本頁沒有可嵌字的譯文。</string>
+    <string name="typeset_missing_image">找不到原圖 %1$s</string>
+    <string name="typeset_failed_pages">修補失敗的頁碼為 %1$s，已保留可用的舊修補。</string>
+</resources>

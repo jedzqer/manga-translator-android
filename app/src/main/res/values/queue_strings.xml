@@ -1,0 +1,29 @@
+<resources>
+    <string name="queue_title">翻译队列</string>
+    <string name="queue_count">%1$s · %2$d</string>
+    <string name="status_folder">当前目录</string>
+    <string name="status_recover">恢复翻译</string>
+    <string name="queue_running">执行中</string>
+    <string name="queue_waiting">等待中</string>
+    <string name="queue_pausing">暂停中，等待在途批次完成</string>
+    <string name="queue_paused">已暂停</string>
+    <string name="queue_ack">等待确认错误</string>
+    <string name="queue_hold">当前任务完成后暂停队列</string>
+    <string name="queue_continue">继续队列</string>
+    <string name="queue_pause">暂停当前任务</string>
+    <string name="queue_resume">恢复当前任务</string>
+    <string name="queue_top">置顶</string>
+    <string name="queue_remove">移出队列</string>
+    <string name="queue_clear">清空等待项</string>
+    <string name="queue_retry">重试失败页</string>
+    <string name="queue_missing">仅补缺项</string>
+    <string name="queue_hint">点选任务进行管理。队列仅在本次应用进程内保留。</string>
+    <string name="queue_lifetime">应用进程结束后，队列会清空。</string>
+    <string name="queue_empty">队列为空</string>
+    <string name="queue_recent">最近任务</string>
+    <string name="queue_queued">已加入翻译队列</string>
+    <string name="queue_route_changed">图片上传设置已变化，请重新提交任务并确认。</string>
+    <string name="queue_sources_changed">以下图片已变化或无法读取。请检查后重新提交并确认上传。\n%1$s</string>
+    <string name="backup_limit_exceeded">备份限额为解压后 8 GiB、100,000 个条目（含目录和清单）。请单独备份配置。漫画可分批导出嵌字图供阅读，原图和可编辑译文请保留在原设备。</string>
+    <string name="backup_conflicts">已保留本机图片，跳过 %1$d 页源图不同或无法核对的译文。</string>
+</resources>

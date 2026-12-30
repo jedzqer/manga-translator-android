@@ -7,6 +7,7 @@ import com.manga.translate.app.UpdateChecker
 import com.manga.translate.app.UpdateInfo
 import com.manga.translate.settings.AutoUpdateCheckState
 import com.manga.translate.settings.SettingsStore
+import java.util.Locale
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -24,6 +25,23 @@ class AutoUpdateCheckTest {
 
     @Before fun clear() {
         context.getSharedPreferences("manga_translate_settings", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    @Test fun brazilianPortugueseReleaseNotesFallBackPerHistoryEntry() {
+        val key = UpdateChecker.resolveChangelogLanguageKey(Locale.forLanguageTag("pt-BR"))
+        assertEquals("pt_br", key)
+        val json = """{
+            "versionCode":4, "versionName":"4", "apkUrl":"https://example.com/app.apk",
+            "changelog_pt_br":"Novidades", "changelog_en":"What's new", "changelog":"更新内容",
+            "history":[
+                {"versionName":"3", "changelog_pt_br":"Anterior", "changelog_en":"Previous"},
+                {"versionName":"2", "changelog_en":"Older update", "changelog":"旧版更新"},
+                {"versionName":"1", "changelog":"首次发布"}
+            ]
+        }"""
+        val update = requireNotNull(UpdateChecker.parseUpdateInfo(json, includePreview = false, languageKey = key))
+        assertEquals("Novidades", update.changelog)
+        assertEquals(listOf("Anterior", "Older update", "首次发布"), update.history.map { it.changelog })
     }
 
     @Test fun intervalsGrowToThirtyDaysAndResetOnUpdate() {

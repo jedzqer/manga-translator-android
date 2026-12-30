@@ -1,0 +1,29 @@
+<resources>
+    <string name="queue_title">Очередь перевода</string>
+    <string name="queue_count">%1$s · %2$d</string>
+    <string name="status_folder">Папка</string>
+    <string name="status_recover">Дозаполнить</string>
+    <string name="queue_running">Выполняется</string>
+    <string name="queue_waiting">В очереди</string>
+    <string name="queue_pausing">Пауза после текущих пакетов</string>
+    <string name="queue_paused">Приостановлено</string>
+    <string name="queue_ack">Ожидание подтверждения ошибки</string>
+    <string name="queue_hold">Приостановить очередь после текущего задания</string>
+    <string name="queue_continue">Продолжить очередь</string>
+    <string name="queue_pause">Приостановить задание</string>
+    <string name="queue_resume">Продолжить задание</string>
+    <string name="queue_top">В начало</string>
+    <string name="queue_remove">Убрать из очереди</string>
+    <string name="queue_clear">Очистить ожидающие задания</string>
+    <string name="queue_retry">Повторить неудачные страницы</string>
+    <string name="queue_missing">Заполнить пропуски</string>
+    <string name="queue_hint">Нажмите на задание для управления. Очередь очищается при завершении процесса приложения.</string>
+    <string name="queue_lifetime">Очередь очищается при завершении процесса приложения.</string>
+    <string name="queue_empty">Очередь пуста</string>
+    <string name="queue_recent">Недавние задания</string>
+    <string name="queue_queued">Добавлено в очередь перевода</string>
+    <string name="queue_route_changed">Настройки отправки изображений изменились. Отправьте задание заново для подтверждения.</string>
+    <string name="queue_sources_changed">Изображения изменены или недоступны. Проверьте их и повторно подтвердите отправку.\n%1$s</string>
+    <string name="backup_limit_exceeded">Предел архива — 8 ГиБ после распаковки и 100 000 записей, включая папки и манифесты. Сохраните настройки отдельно. Экспортируйте готовые страницы частями для чтения. Оставьте оригиналы и редактируемые переводы на устройстве.</string>
+    <string name="backup_conflicts">Локальные изображения сохранены. Пропущено переводов из-за несовпадения или недоступности изображений: %1$d.</string>
+</resources>

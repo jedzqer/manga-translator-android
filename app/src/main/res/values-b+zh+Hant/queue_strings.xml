@@ -1,0 +1,29 @@
+<resources>
+    <string name="queue_title">翻譯佇列</string>
+    <string name="queue_count">%1$s · %2$d</string>
+    <string name="status_folder">目前目錄</string>
+    <string name="status_recover">恢復翻譯</string>
+    <string name="queue_running">執行中</string>
+    <string name="queue_waiting">等待中</string>
+    <string name="queue_pausing">正在暫停，等候目前批次完成</string>
+    <string name="queue_paused">已暫停</string>
+    <string name="queue_ack">等候確認錯誤</string>
+    <string name="queue_hold">目前工作完成後暫停佇列</string>
+    <string name="queue_continue">繼續佇列</string>
+    <string name="queue_pause">暫停目前工作</string>
+    <string name="queue_resume">繼續目前工作</string>
+    <string name="queue_top">移至最前</string>
+    <string name="queue_remove">移出佇列</string>
+    <string name="queue_clear">清空等待項目</string>
+    <string name="queue_retry">重試失敗頁面</string>
+    <string name="queue_missing">只補缺漏</string>
+    <string name="queue_hint">點選工作進行管理。佇列只在本次應用程式執行期間保留。</string>
+    <string name="queue_lifetime">應用程式結束執行後，佇列會清空。</string>
+    <string name="queue_empty">佇列為空</string>
+    <string name="queue_recent">最近工作</string>
+    <string name="queue_queued">已加入翻譯佇列</string>
+    <string name="queue_route_changed">圖片上傳設定已變更，請重新提交工作並確認。</string>
+    <string name="queue_sources_changed">以下圖片已變更或無法讀取。請檢查後重新提交並確認上傳。\n%1$s</string>
+    <string name="backup_limit_exceeded">備份上限為解壓縮後 8 GiB、100,000 個項目（含目錄與清單）。請單獨備份設定。漫畫可分批匯出嵌字圖供閱讀，原圖與可編輯譯文請保留在原裝置。</string>
+    <string name="backup_conflicts">已保留本機圖片，略過 %1$d 頁原圖不同或無法核對的譯文。</string>
+</resources>

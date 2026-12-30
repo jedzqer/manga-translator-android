@@ -103,6 +103,7 @@ internal data class AiModelCatalog(
 internal class AiModelCatalogStore(private val storage: SettingsStoreStorage, private val migrate: () -> AiModelCatalog) {
     private var cachedRaw: String? = null
     private var cached: AiModelCatalog? = null
+    private val locked = mutableMapOf<String, String>()
 
     fun existing(): AiModelCatalog? = synchronized(lock) {
         val raw = try {
@@ -110,23 +111,71 @@ internal class AiModelCatalogStore(private val storage: SettingsStoreStorage, pr
         } catch (_: ClassCastException) {
             return AiModelCatalog()
         }
-        if (raw != cachedRaw) {
+        if (raw != cachedRaw || locked.isNotEmpty()) {
+            locked.clear()
             cached = try {
-                readCatalog(raw)
+                val root = JSONObject(raw)
+                CredentialFields.catalog(root) { scope, ref ->
+                    try {
+                        storage.vault.open(scope, ref)
+                    } catch (_: Exception) {
+                        // Show the affected account without a usable key. Retry on the next read.
+                        locked[scope] = ref
+                        ""
+                    }
+                }
+                readCatalog(root.toString())
             } catch (_: Exception) {
                 // Keep damaged preferences intact until the user saves or restores a catalog.
                 AppLogger.log("Settings", "Invalid AI model catalog")
-                AiModelCatalog()
+                return AiModelCatalog()
             }
             cachedRaw = raw
         }
         cached
     }
-    fun load(): AiModelCatalog = synchronized(lock) { existing() ?: migrate().also(::write) }
-    fun update(transform: (AiModelCatalog) -> AiModelCatalog) = synchronized(lock) { write(transform(load())) }
+    fun load(): AiModelCatalog = synchronized(lock) {
+        existing() ?: run {
+            locked.clear()
+            cachedRaw = null
+            cached = null
+            storage.canMigrateCatalog = true
+            migrate()
+        }.also { initial ->
+            if (storage.canMigrateCatalog) {
+                runCatching { write(initial) }.onFailure { AppLogger.error("Settings", "Catalog encryption deferred") }
+            }
+        }
+    }
+    fun update(transform: (AiModelCatalog) -> AiModelCatalog) = synchronized(lock) {
+        val current = load()
+        // A transient Keystore failure must not turn the empty display state into a saved catalog.
+        check((cachedRaw != null || storage.canMigrateCatalog) && storage.prefs.getString(KEY, null) == cachedRaw)
+        write(transform(current))
+    }
 
-    private fun write(state: AiModelCatalog) {
-        val raw = encode(state).toString()
+    private fun write(state: AiModelCatalog) = synchronized(CredentialFields) {
+        check(storage.prefs.getString(KEY, null) == cachedRaw)
+        val root = encode(state)
+        val previous = mutableMapOf<String, String>()
+        cachedRaw?.let { raw -> CredentialFields.catalog(JSONObject(raw)) { scope, ref ->
+            previous[scope] = ref
+            ref
+        } }
+        val unchanged = mutableMapOf<String, String>()
+        cached?.let { catalog -> CredentialFields.catalog(encode(catalog)) { scope, key ->
+            unchanged[scope] = key
+            key
+        } }
+        CredentialFields.catalog(root) { scope, key ->
+            val ref = previous[scope]
+            when {
+                key.isEmpty() && scope in locked -> locked.getValue(scope)
+                ref != null && CredentialVault.isReference(ref) && unchanged[scope] == key -> ref
+                else -> storage.vault.seal(scope, key)
+            }
+        }
+        val raw = root.toString()
         storage.editSettings(setOf(KEY)) { putString(KEY, raw) }
         cached = state
         cachedRaw = raw
@@ -230,7 +279,7 @@ internal fun migrateAiCatalog(current: AiProviderProfile, profiles: AiProviderPr
         val ocr = profile.ocrSettings
         val inheritsMain = hasMain && (!ocr.useLocalOcr || ocr.apiSupplementEnabled || ocr.manualBubblesUseApi)
         if (!inheritsMain && ocr.modelName.isBlank() && ocr.apiUrl.isBlank() && ocr.apiKey.isBlank()) return
-        val ocrProvider = provider.copy(url = ocr.apiUrl.ifBlank { api.apiUrl }, key = ocr.apiKey.ifBlank { api.apiKey },
+        val ocrProvider = provider.copy(url = ocr.apiUrl.ifBlank { api.apiUrl }, key = ocr.apiKey.ifBlank { api.apiKey.takeIf { ocr.apiUrl.isBlank() || ocr.apiUrl == api.apiUrl }.orEmpty() },
             format = ApiFormat.OPENAI_COMPATIBLE, timeout = ocr.timeoutSeconds)
         val p = if (hasMain && provider == ocrProvider) provider else
             ocrProvider.copy(id = UUID.randomUUID().toString(), timeout = ocr.timeoutSeconds, custom = emptyList()).also {

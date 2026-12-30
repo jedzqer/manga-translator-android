@@ -12,6 +12,7 @@
 | [OkHttp](https://github.com/square/okhttp) | okhttp 5.4.0 | [Apache-2.0][apache] |
 | [LiteRT](https://github.com/google-ai-edge/LiteRT) | litert 2.2.0 | [Apache-2.0][apache] |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) | onnxruntime-android 1.28.0 | [MIT](https://github.com/microsoft/onnxruntime/blob/main/LICENSE)，Copyright (c) Microsoft Corporation |
+| [libarchive-android](https://github.com/zhanghai/libarchive-android) | library 1.1.7（只读 RAR、7z） | Java/JNI [Apache-2.0][apache]，底层 [libarchive 及其依赖](https://github.com/libarchive/libarchive/blob/master/COPYING) 采用 BSD 等许可，另含 zlib、bzip2、liblzma、LZ4、Zstandard、Mbed TLS |
 | [Zip4j](https://github.com/srikanth-lingala/zip4j) | zip4j 2.11.6 | [Apache-2.0][apache] |
 | [PDFBox-Android](https://github.com/TomRoush/PdfBox-Android) | pdfbox-android 2.0.27.0 | [Apache-2.0][apache] |
 | [OpenCV](https://github.com/opencv/opencv) | opencv 4.12.0 | [Apache-2.0][apache] |

@@ -1,6 +1,5 @@
 package com.manga.translate.app
 
-import androidx.annotation.StringRes
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import androidx.viewpager2.adapter.FragmentStateAdapter
@@ -17,15 +16,6 @@ class MainPagerAdapter(activity: FragmentActivity) : FragmentStateAdapter(activi
             READING_INDEX -> ReadingFragment()
             LIBRARY_INDEX -> LibraryFragment()
             else -> SettingsFragment()
-        }
-    }
-
-    @StringRes
-    fun getTitleRes(position: Int): Int {
-        return when (position) {
-            READING_INDEX -> R.string.tab_reading
-            LIBRARY_INDEX -> R.string.tab_library
-            else -> R.string.tab_settings
         }
     }
 

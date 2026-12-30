@@ -9,6 +9,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.manga.translate.R
 import com.manga.translate.databinding.ItemFolderImageBinding
 import com.manga.translate.model.ImageItem
+import com.manga.translate.theming.CustomThemeUiApplier
 import java.io.File
 
 class FolderImageAdapter(
@@ -74,6 +75,8 @@ class FolderImageAdapter(
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ImageViewHolder {
         val binding = ItemFolderImageBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+        binding.root.clipToOutline = true
+        CustomThemeUiApplier.apply(binding.root)
         return ImageViewHolder(binding, ::onToggleSelection, onItemLongPress, onItemClick)
     }
 

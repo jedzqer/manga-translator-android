@@ -3,18 +3,23 @@ package com.manga.translate.storage
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
+import com.manga.translate.di.appContainer
 import com.manga.translate.platform.AppLogger
+import com.manga.translate.rendering.BubbleFontResolver
 import com.manga.translate.settings.AiModelCatalogStore
+import com.manga.translate.settings.CredentialFields
+import com.manga.translate.settings.CredentialTransform
+import com.manga.translate.settings.CredentialVault
+import com.manga.translate.settings.BackupSettings
 import com.manga.translate.settings.SettingsStore
+import com.manga.translate.storage.BackupPreferences.replace
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -29,77 +34,101 @@ class AppBackupManager internal constructor(
 ) {
     constructor(context: Context) : this(context, { FileOutputStream(it) })
 
-    data class ImportResult(val mangaFiles: Int, val preferenceFiles: Int)
+    private val vault = CredentialVault(context)
+    private val settings get() = context.getSharedPreferences(SettingsStore.PREFS_NAME, Context.MODE_PRIVATE)
+    private val fonts get() = context.getDir("custom_fonts", Context.MODE_PRIVATE)
+    private val localProfiles get() = File(context.filesDir, SettingsStore.AI_PROVIDER_PROFILES_FILE_NAME)
+
+    data class ImportResult(val mangaFiles: Int, val preferenceFiles: Int, val conflicts: Int = 0,
+        val newImages: Int = 0, val restored: Int = 0, val retained: Int = 0, val settingsRestored: Boolean = false)
 
     data class ExportOptions(
         val includeManga: Boolean = true,
-        val includeSettings: Boolean = true
+        val includeSettings: Boolean = true,
+        val includeApiKeys: Boolean = false
     ) {
         val hasSelection: Boolean get() = includeManga || includeSettings
     }
 
     suspend fun exportTo(uri: Uri, options: ExportOptions = ExportOptions()): Int = withContext(Dispatchers.IO) {
         require(options.hasSelection) { "Select at least one backup category" }
-        val resolver = context.contentResolver
-        resolver.openOutputStream(uri)?.use { output ->
-            ZipOutputStream(output.buffered()).use { zip ->
-                addBytes(
-                    zip,
-                    "backup_manifest.json",
-                    JSONObject().put("format", BACKUP_FORMAT).put("version", BACKUP_VERSION)
-                        .toString().toByteArray()
-                )
-                val mangaRoot = File(context.getExternalFilesDir(null) ?: context.filesDir, MANGA_LIBRARY_ROOT)
-                val mtimes = LinkedHashMap<String, Long>()
-                if (options.includeManga) {
-                    addDirectory(zip, mangaRoot, MANGA_LIBRARY_ROOT) { path, file ->
-                        mtimes[path.removePrefix("$MANGA_LIBRARY_ROOT/")] = file.lastModified()
-                    }
-                    addPreferences(zip, "library_prefs")
-                    addPreferences(zip, ReadingProgressStore.PREFS_NAME)
-                }
-                addBytes(zip, MTIMES_ENTRY, mtimesJson(mtimes))
-                if (options.includeSettings) {
-                    addPreferences(zip, SettingsStore.PREFS_NAME)
-                    val profiles = File(context.filesDir, SettingsStore.AI_PROVIDER_PROFILES_FILE_NAME)
-                    if (profiles.isFile) addFile(zip, profiles, "files/${profiles.name}")
-                    val fonts = File(context.filesDir, "custom_fonts")
-                    addDirectory(zip, fonts, "files/custom_fonts")
-                }
-            }
+        LimitedBackupZip(null).use { writeArchive(it, options) }
+        context.contentResolver.openOutputStream(uri)?.use { output ->
+            LimitedBackupZip(output.buffered()).use { writeArchive(it, options) }
         } ?: error("Unable to open backup destination")
         1
+    }
+
+    private suspend fun writeArchive(zip: LimitedBackupZip, options: ExportOptions) {
+        val ioScope = kotlinx.coroutines.currentCoroutineContext()
+        addBytes(
+            zip,
+            "backup_manifest.json",
+            JSONObject().put("format", BACKUP_FORMAT).put("version", BACKUP_VERSION)
+                .put("includesManga", options.includeManga)
+                .put("includesSettings", options.includeSettings)
+                .put("includesApiKeys", options.includeSettings && options.includeApiKeys)
+                .toString().toByteArray()
+        )
+        val mtimes = LinkedHashMap<String, Long>()
+        if (options.includeManga) {
+            TranslationBackup.export(context.appContainer.translationStore, zip) { ioScope.ensureActive() }
+            addDirectory(zip, LibraryPaths(context).root, MANGA_LIBRARY_ROOT) { path, file ->
+                mtimes[path.removePrefix("$MANGA_LIBRARY_ROOT/")] = file.lastModified()
+            }
+            addPreferences(zip, BackupPreferences.LIBRARY)
+            addPreferences(zip, ReadingProgressStore.PREFS_NAME)
+        }
+        addBytes(zip, MTIMES_ENTRY, mtimesJson(mtimes))
+        if (options.includeSettings) {
+            val export: CredentialTransform = if (options.includeApiKeys) vault::open else { _, _ -> "" }
+            val root = preferencesJson(settings)
+            val values = root.getJSONObject("values")
+            CredentialFields.preferences(values, export)
+            if (!options.includeApiKeys) BackupPrivacy.scrubSettings(values)
+            addBytes(zip, "preferences/${SettingsStore.PREFS_NAME}.json", root.toString().toByteArray())
+            if (localProfiles.isFile) {
+                val profiles = JSONObject(localProfiles.readText())
+                CredentialFields.profiles(profiles, export)
+                if (!options.includeApiKeys) BackupPrivacy.scrubProfiles(profiles)
+                addBytes(zip, "files/${localProfiles.name}", profiles.toString().toByteArray())
+            }
+            for (name in BubbleFontResolver.listUploadedFonts(context)) {
+                addFile(zip, File(fonts, name), "files/custom_fonts/$name")
+            }
+        }
     }
 
     suspend fun importFrom(uri: Uri): ImportResult = withContext(Dispatchers.IO) {
         val ioScope = this
         val staging = File(context.cacheDir, "backup_import_${UUID.randomUUID()}")
         if (!staging.mkdir()) throw IOException("Unable to create backup staging directory")
-        var entries = 0
-        var bytes = 0L
+        val budget = BackupBudget()
+        var committed = false
+        CredentialVault.beginRestore()
         try {
             context.contentResolver.openInputStream(uri)?.use { input ->
                 ZipInputStream(input.buffered()).use { zip ->
                     while (true) {
                         val entry = zip.nextEntry ?: break
-                        entries++
+                        budget.entry()
                         // Cooperative cancellation: an aborted import must
                         // stop between entries instead of after the whole zip.
                         yield()
-                        require(entries <= MAX_ENTRIES) { "Backup contains too many files" }
                         val safeName = validateEntry(entry.name)
                         val target = File(staging, safeName)
                         if (entry.isDirectory) {
+                            require(zip.read() == -1) { "Unexpected directory payload" }
                             target.mkdirs()
                         } else {
+                            require(!target.exists()) { "Duplicate backup entry" }
                             target.parentFile?.mkdirs()
                             FileOutputStream(target).use { output ->
                                 val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                                 while (true) {
                                     val count = zip.read(buffer)
                                     if (count <= 0) break
-                                    bytes += count
-                                    require(bytes <= MAX_BYTES) { "Backup is too large" }
+                                    budget.consume(count.toLong())
                                     output.write(buffer, 0, count)
                                 }
                             }
@@ -112,14 +141,40 @@ class AppBackupManager internal constructor(
             val manifest = File(staging, "backup_manifest.json")
             require(manifest.isFile) { "Backup is missing its manifest" }
             val json = JSONObject(manifest.readText())
-            require(json.optString("format") == BACKUP_FORMAT &&
-                json.optInt("version", -1) == BACKUP_VERSION) { "Unsupported backup format" }
-
-            val preferences = listOf(SettingsStore.PREFS_NAME, "library_prefs", ReadingProgressStore.PREFS_NAME)
-                .mapNotNull { name ->
-                    val file = File(staging, "preferences/$name.json")
-                    if (file.isFile) name to JSONObject(file.readText()) else null
-                }.toMap()
+            val version = json.opt("version")
+            require(json.opt("format") == BACKUP_FORMAT && version is Int && version in 2..BACKUP_VERSION) {
+                "Unsupported backup format"
+            }
+            val legacy = version < BACKUP_VERSION
+            val stagedManga = File(staging, MANGA_LIBRARY_ROOT)
+            val translations = File(staging, TranslationBackup.ENTRY)
+            val profiles = File(staging, "files/${SettingsStore.AI_PROVIDER_PROFILES_FILE_NAME}")
+            val stagedFonts = File(staging, "files/custom_fonts")
+            val preferences = BackupPreferences.names.mapNotNull { name ->
+                val file = File(staging, "preferences/$name.json")
+                if (file.isFile) name to JSONObject(file.readText()) else null
+            }.toMap()
+            val keyless = if (legacy) {
+                require(!translations.exists())
+                version == 3
+            } else {
+                val manga = requireNotNull(json.opt("includesManga") as? Boolean)
+                val settings = requireNotNull(json.opt("includesSettings") as? Boolean)
+                val keys = requireNotNull(json.opt("includesApiKeys") as? Boolean)
+                require(manga || settings)
+                require(manga == translations.isFile && (manga || !stagedManga.exists()))
+                require(manga == (BackupPreferences.LIBRARY in preferences))
+                require(manga == (ReadingProgressStore.PREFS_NAME in preferences))
+                require(settings == (SettingsStore.PREFS_NAME in preferences))
+                require(settings || (!keys && !profiles.exists() && !stagedFonts.exists()))
+                !keys
+            }
+            val restoreManga = stagedManga.isDirectory || translations.isFile
+            val mtimes = if (restoreManga) parseMtimesFile(File(staging, MTIMES_ENTRY)) else emptyMap()
+            if (legacy && restoreManga) {
+                TranslationBackup.convertLegacy(stagedManga, mtimes, translations) { ioScope.ensureActive() }
+            }
+            if (restoreManga) TranslationBackup.validate(translations) { ioScope.ensureActive() }
             val values = preferences[SettingsStore.PREFS_NAME]?.getJSONObject("values")
             if (values?.has(AiModelCatalogStore.KEY) == true) {
                 val entry = values.getJSONObject(AiModelCatalogStore.KEY)
@@ -127,49 +182,93 @@ class AppBackupManager internal constructor(
                 AiModelCatalogStore.readCatalog(requireNotNull(entry.opt("value") as? String))
             }
 
+            if (values != null || profiles.isFile) {
+                val restore = restoreCredentials(keyless, values != null, profiles.isFile)
+                if (values != null) CredentialFields.preferences(values, restore)
+                if (profiles.isFile) {
+                    val root = JSONObject(profiles.readText())
+                    CredentialFields.profiles(root, restore)
+                    BackupSettings.upgradeProfiles(root)
+                    profiles.writeText(root.toString())
+                }
+            }
+            val decoded = preferences.mapValues { (name, root) ->
+                val raw = decodePreferences(root)
+                val data = if (legacy) BackupPreferences.upgrade(name, raw) else raw
+                when (name) {
+                    BackupPreferences.LIBRARY -> BackupLibraryPreferences.validateLibrary(data)
+                    ReadingProgressStore.PREFS_NAME -> BackupLibraryPreferences.validateProgress(data)
+                }
+                data
+            }
             var mangaCount = 0
-            val stagedManga = File(staging, MANGA_LIBRARY_ROOT)
-            if (stagedManga.isDirectory) {
-                // Format v2 always ships the mtimes manifest alongside manga_library.
-                val stagedMtimes = File(staging, MTIMES_ENTRY)
-                require(stagedMtimes.isFile) { "Backup is missing the mtimes manifest" }
-                val mtimes = parseMtimesFile(stagedMtimes)
-                val destination = File(context.getExternalFilesDir(null) ?: context.filesDir, MANGA_LIBRARY_ROOT)
+            var counts = TranslationBackup.Counts()
+            var newImages = 0
+            if (restoreManga) {
+                val store = context.appContainer.translationStore
+                val destination = LibraryPaths(context).root
                 val copiedFiles = mutableListOf<File>()
                 val copiedDirs = mutableListOf<File>()
                 try {
-                    mangaCount = copyTree(stagedManga, destination, copiedFiles, copiedDirs) {
-                        ioScope.ensureActive()
+                    if (stagedManga.isDirectory) {
+                        mangaCount = copyTree(stagedManga, destination, copiedFiles, copiedDirs) { ioScope.ensureActive() }
                     }
+                    newImages = copiedFiles.count { com.manga.translate.platform.ImageFileSupport.isSupportedSourceImageFileName(it.name) }
+                    counts = TranslationBackup.restore(store, translations, stagedManga, destination) { ioScope.ensureActive() }
                 } finally {
                     restoreMtimes(destination, mtimes, copiedFiles, copiedDirs)
+                    copiedFiles.asSequence().mapNotNull { it.parentFile }.distinct().forEach(store.shelf::invalidate)
                 }
             }
             var preferenceCount = 0
-            preferences.forEach { (name, root) ->
-                importPreferences(context.getSharedPreferences(name, Context.MODE_PRIVATE), root)
+            if (values != null || profiles.isFile) {
+                com.manga.translate.settings.TextFallbackStore(context).revokeAll()
+            }
+            decoded.forEach { (name, data) ->
+                context.getSharedPreferences(name, Context.MODE_PRIVATE).replace(data)
                 preferenceCount++
             }
-            val profiles = File(staging, "files/${SettingsStore.AI_PROVIDER_PROFILES_FILE_NAME}")
             if (profiles.isFile) {
                 restoreFile(profiles, File(context.filesDir, profiles.name), overwrite = true) {
                     ioScope.ensureActive()
                 }
                 preferenceCount++
             }
-            val stagedFonts = File(staging, "files/custom_fonts")
             if (stagedFonts.isDirectory) {
-                preferenceCount += copyTree(stagedFonts, File(context.filesDir, "custom_fonts")) {
+                preferenceCount += copyTree(stagedFonts, fonts) {
                     ioScope.ensureActive()
                 }
             }
-            ImportResult(mangaCount, preferenceCount)
+            committed = values != null || profiles.isFile
+            ImportResult(mangaCount, preferenceCount, counts.conflicts, newImages, counts.restored, counts.retained, committed)
         } finally {
+            synchronized(CredentialFields) {
+                CredentialVault.endRestore()
+                if (committed) vault.prune(context)
+            }
             staging.deleteRecursively()
         }
     }
 
-    private fun addPreferences(zip: ZipOutputStream, name: String) {
+    private fun restoreCredentials(keyless: Boolean, hasSettings: Boolean, hasProfiles: Boolean): CredentialTransform {
+        if (!keyless) return vault::seal
+        val existing = mutableMapOf<String, String>()
+        val capture: CredentialTransform = { scope, value ->
+            if (value.isNotBlank() && JSONArray(scope).getString(1).isNotBlank()) {
+                require(existing.put(scope, value) == null)
+            }
+            value
+        }
+        if (hasSettings) CredentialFields.preferences(preferencesJson(settings).getJSONObject("values"), capture)
+        if (hasProfiles && localProfiles.isFile) CredentialFields.profiles(JSONObject(localProfiles.readText()), capture)
+        return { scope, value ->
+            require(value.isEmpty())
+            val local = existing[scope].orEmpty()
+            if (CredentialVault.isReference(local)) local else vault.seal(scope, local)
+        }
+    }
+
+    private fun addPreferences(zip: LimitedBackupZip, name: String) {
         addBytes(zip, "preferences/$name.json", preferencesJson(
             context.getSharedPreferences(name, Context.MODE_PRIVATE)
         ).toString().toByteArray())
@@ -177,7 +276,7 @@ class AppBackupManager internal constructor(
 
     private fun preferencesJson(prefs: SharedPreferences): JSONObject {
         val values = JSONObject()
-        prefs.all.forEach { (key, value) ->
+        BackupPreferences.portable(prefs.all).forEach { (key, value) ->
             val item = JSONObject()
             when (value) {
                 is Boolean -> item.put("type", "boolean").put("value", value)
@@ -193,24 +292,26 @@ class AppBackupManager internal constructor(
         return JSONObject().put("version", 1).put("values", values)
     }
 
-    private fun importPreferences(prefs: SharedPreferences, root: JSONObject) {
-        val values = root.optJSONObject("values") ?: return
-        val editor = prefs.edit().clear()
-        values.keys().forEach { key ->
-            val item = values.optJSONObject(key) ?: return@forEach
-            when (item.optString("type")) {
-                "boolean" -> editor.putBoolean(key, item.optBoolean("value"))
-                "int" -> editor.putInt(key, item.optInt("value"))
-                "long" -> editor.putLong(key, item.optLong("value"))
-                "float" -> editor.putFloat(key, item.optDouble("value").toFloat())
-                "string" -> editor.putString(key, item.optString("value"))
-                "string_set" -> editor.putStringSet(key, buildSet {
-                    val array = item.optJSONArray("value") ?: return@buildSet
-                    for (i in 0 until array.length()) add(array.optString(i))
-                })
+    private fun decodePreferences(root: JSONObject): Map<String, Any?> = buildMap {
+        require(root.opt("version") == 1)
+        val values = root.getJSONObject("values")
+        for (key in values.keys()) {
+            val item = values.getJSONObject(key)
+            val value = item.get("value")
+            val decoded = when (item.get("type")) {
+                "boolean" -> value as? Boolean
+                "int" -> value as? Int
+                "long" -> if (value is Long || value is Int) (value as Number).toLong() else null
+                "float" -> (value as? Number)?.toFloat()?.takeIf { it.isFinite() }
+                "string" -> value as? String
+                "string_set" -> buildSet {
+                    require(value is JSONArray)
+                    for (index in 0 until value.length()) add(requireNotNull(value.get(index) as? String))
+                }
+                else -> null
             }
+            put(key, requireNotNull(decoded) { "Invalid preference value" })
         }
-        editor.commit()
     }
 
     /**
@@ -265,12 +366,12 @@ class AppBackupManager internal constructor(
         return JSONObject().put("mtimes", values).toString().toByteArray()
     }
 
-    /** Strict parse: the manifest is a required part of the v2 backup format. */
+    /** The timestamps manifest accompanies library files in all supported backup versions. */
     internal fun parseMtimesFile(file: File): Map<String, Long> {
         val values = requireNotNull(JSONObject(file.readText()).optJSONObject("mtimes")) {
             "Invalid mtimes manifest"
         }
-        require(values.length() <= MAX_ENTRIES) { "mtimes manifest too large" }
+        require(values.length() <= BackupBudget.MAX_ENTRIES) { "mtimes manifest too large" }
         return buildMap<String, Long> {
             values.keys().forEach { key ->
                 // Manifest is self-generated; reject anything that is not a clean
@@ -287,34 +388,34 @@ class AppBackupManager internal constructor(
     }
 
     private suspend fun addDirectory(
-        zip: ZipOutputStream,
+        zip: LimitedBackupZip,
         directory: File,
         root: String,
-        onEntry: ((path: String, file: File) -> Unit)? = null
+        onEntry: (path: String, file: File) -> Unit
     ) {
         if (!directory.isDirectory) return
-        directory.listFiles()?.forEach { file ->
+        val files = directory.listFiles() ?: throw IOException("Unable to enumerate library")
+        files.forEach { file ->
             // Cooperative cancellation: an aborted export must stop between
             // entries instead of after the whole library.
             yield()
             val path = "$root/${file.name}"
+            onEntry(path, file)
             if (file.isDirectory) {
-                onEntry?.invoke(path, file)
+                zip.putNextEntry(ZipEntry("$path/"))
+                zip.closeEntry()
                 addDirectory(zip, file, path, onEntry)
-            } else {
-                addFile(zip, file, path)
-                onEntry?.invoke(path, file)
-            }
+            } else addFile(zip, file, path)
         }
     }
 
-    private fun addFile(zip: ZipOutputStream, file: File, path: String) {
+    private fun addFile(zip: LimitedBackupZip, file: File, path: String) {
         zip.putNextEntry(ZipEntry(path))
-        FileInputStream(file).use { it.copyTo(zip) }
+        zip.writeFile(file)
         zip.closeEntry()
     }
 
-    private fun addBytes(zip: ZipOutputStream, path: String, bytes: ByteArray) {
+    private fun addBytes(zip: LimitedBackupZip, path: String, bytes: ByteArray) {
         zip.putNextEntry(ZipEntry(path))
         zip.write(bytes)
         zip.closeEntry()
@@ -322,8 +423,7 @@ class AppBackupManager internal constructor(
 
     private fun validateEntry(name: String): String {
         val normalized = name.replace('\\', '/').trimEnd('/')
-        require(normalized.isNotBlank() && !normalized.startsWith('/') &&
-            normalized.split('/').none { it.isEmpty() || it == "." || it == ".." }) { "Invalid backup path" }
+        require(LibraryPaths.isRelativePath(normalized)) { "Invalid backup path" }
         return normalized
     }
 
@@ -337,12 +437,12 @@ class AppBackupManager internal constructor(
         checkCancelled()
         if (source.isDirectory) {
             val created = !destination.exists()
-            destination.mkdirs()
+            if (!destination.mkdirs() && !destination.isDirectory) throw IOException("Cannot create restore folder")
             if (created) copiedDirs?.add(destination)
-            return source.listFiles()
-                ?.sumOf {
-                    copyTree(it, File(destination, it.name), copiedFiles, copiedDirs, checkCancelled)
-                } ?: 0
+            val files = source.listFiles() ?: throw IOException("Unable to enumerate staged files")
+            return files.sumOf {
+                copyTree(it, File(destination, it.name), copiedFiles, copiedDirs, checkCancelled)
+            }
         }
         // Preserve files already present in the library, especially translated JSON.
         if (!restoreFile(source, destination, overwrite = false, checkCancelled)) return 0
@@ -391,10 +491,8 @@ class AppBackupManager internal constructor(
         private val restoreCommitLock = Any()
         private const val TAG = "Backup"
         private const val BACKUP_FORMAT = "manga_translate_backup"
-        private const val BACKUP_VERSION = 2
+        private const val BACKUP_VERSION = 4
         private const val MANGA_LIBRARY_ROOT = "manga_library"
         private const val MTIMES_ENTRY = "backup_mtimes.json"
-        private const val MAX_ENTRIES = 100_000
-        private const val MAX_BYTES = 8L * 1024L * 1024L * 1024L
     }
 }

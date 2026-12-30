@@ -21,7 +21,7 @@ internal class OcrSettingsStore(
         val key = if (hasUnsupportedApiFormat) {
             ""
         } else {
-            storage.prefs.getString(SettingsStore.KEY_OCR_API_KEY, "") ?: ""
+            storage.readCredential(SettingsStore.KEY_OCR_API_KEY)
         }
         val model = if (hasUnsupportedApiFormat) {
             ""
@@ -54,9 +54,6 @@ internal class OcrSettingsStore(
                 SettingsStore.MIN_OCR_API_CONCURRENCY,
                 SettingsStore.MAX_OCR_API_CONCURRENCY
             ),
-            // Retain the legacy value for profile/settings-file compatibility. It is no longer
-            // consulted by local OCR scheduling.
-            localOcrConcurrencyLimit = SettingsStore.DEFAULT_LOCAL_OCR_CONCURRENCY,
             ocrApiFormat = OcrApiFormat.fromPref(apiFormatPref)
         )
     }
@@ -89,7 +86,8 @@ internal class OcrSettingsStore(
                 .putInt(SettingsStore.KEY_OCR_API_SUPPLEMENT_LEVEL, settings.apiSupplementLevel.coerceIn(1, 3))
                 .putBoolean(SettingsStore.KEY_OCR_MANUAL_API, settings.manualBubblesUseApi)
                 .putString(SettingsStore.KEY_OCR_API_URL, settings.apiUrl)
-                .putString(SettingsStore.KEY_OCR_API_KEY, settings.apiKey)
+                .putString(SettingsStore.KEY_OCR_API_KEY, storage.sealCredential(
+                    SettingsStore.KEY_OCR_API_KEY, settings.apiUrl, settings.ocrApiFormat.prefValue, settings.apiKey))
                 .putString(SettingsStore.KEY_OCR_MODEL_NAME, settings.modelName)
                 .putInt(SettingsStore.KEY_OCR_API_TIMEOUT_SECONDS, normalizedTimeout)
                 .putInt(SettingsStore.KEY_OCR_API_CONCURRENCY, normalizedConcurrency)

@@ -1,109 +1,115 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginStart="2dp"
-    android:layout_marginEnd="2dp"
-    android:layout_marginBottom="12dp"
-    android:background="@drawable/bg_soft_panel"
-    android:elevation="1dp"
+    android:layout_marginBottom="8dp"
+    android:background="@drawable/bg_surface_card"
+    android:foreground="?attr/selectableItemBackground"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:paddingStart="4dp"
+    android:paddingEnd="4dp">
 
     <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        style="@style/Widget.MangaTranslator.LibraryRow"
+        android:minHeight="80dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp">
+
+        <ImageView
+            android:id="@+id/folder_icon"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="4dp"
+            android:importantForAccessibility="no"
+            android:padding="12dp"
+            android:src="@drawable/ic_library_folder"
+            app:tint="?attr/colorAccent" />
 
         <CheckBox
             android:id="@+id/folder_check"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
-            android:visibility="gone" />
-
-        <TextView
-            android:id="@+id/folder_name"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:textAppearance="@style/Widget.MangaTranslator.CardTitle"
-            android:textSize="17sp" />
-
-        <ImageButton
-            android:id="@+id/folder_overflow"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/folder_more_actions"
-            android:padding="8dp"
-            android:src="@drawable/ic_more_vert"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="4dp"
             android:visibility="gone" />
 
         <LinearLayout
-            android:id="@+id/folder_actions"
-            style="?attr/buttonBarStyle"
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:visibility="gone">
+            android:layout_weight="1"
+            android:orientation="vertical">
 
-            <Button
-                android:id="@+id/folder_move"
-                style="@style/Widget.MangaTranslator.ButtonBar"
-                android:layout_width="wrap_content"
+            <TextView
+                android:id="@+id/folder_name"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minWidth="0dp"
-                android:text="@string/folder_move" />
+                android:labelFor="@id/folder_check"
+                android:textAppearance="@style/Widget.MangaTranslator.CardTitle" />
 
-            <Button
-                android:id="@+id/folder_rename"
-                style="@style/Widget.MangaTranslator.ButtonBar"
-                android:layout_width="wrap_content"
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/folder_tags"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:minWidth="0dp"
-                android:text="@string/folder_rename" />
+                android:layout_marginTop="4dp"
+                app:chipSpacingHorizontal="8dp"
+                app:chipSpacingVertical="4dp">
 
-            <Button
-                android:id="@+id/folder_delete"
-                style="@style/Widget.MangaTranslator.ButtonBar"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:minWidth="0dp"
-                android:text="@string/folder_delete" />
+                <TextView
+                    android:id="@+id/folder_meta"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
+                    android:textAppearance="@style/Widget.MangaTranslator.BodyMuted" />
+
+                <TextView
+                    android:id="@+id/folder_status"
+                    style="@style/Widget.MangaTranslator.FolderTag"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </com.google.android.material.chip.ChipGroup>
         </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/folder_overflow"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/folder_more_actions"
+            android:padding="12dp"
+            android:src="@drawable/ic_more_vert"
+            app:tint="?attr/mutedTextColor"
+            android:visibility="gone" />
     </LinearLayout>
 
-    <com.google.android.material.chip.ChipGroup
-        android:id="@+id/folder_tags"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:gravity="center_vertical"
-        app:chipSpacingHorizontal="8dp"
-        app:chipSpacingVertical="6dp"
-        xmlns:app="http://schemas.android.com/apk/res-auto">
+    <LinearLayout
+        android:id="@+id/folder_actions"
+        style="@style/Widget.MangaTranslator.LibraryRow"
+        android:visibility="gone">
 
-        <TextView
-            android:id="@+id/folder_meta"
-            android:layout_width="wrap_content"
+        <Button
+            android:id="@+id/folder_move"
+            style="@style/Widget.MangaTranslator.ButtonBar"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:textAppearance="@style/Widget.MangaTranslator.BodyMuted" />
+            android:layout_weight="1"
+            android:text="@string/folder_move" />
 
-        <TextView
-            android:id="@+id/folder_status"
-            android:layout_width="wrap_content"
+        <Button
+            android:id="@+id/folder_rename"
+            style="@style/Widget.MangaTranslator.ButtonBar"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:background="@drawable/bg_status_chip"
-            android:paddingStart="8dp"
-            android:paddingTop="2dp"
-            android:paddingEnd="8dp"
-            android:paddingBottom="2dp"
-            android:textAppearance="@style/Widget.MangaTranslator.BodyMuted"
-            android:textStyle="bold" />
-    </com.google.android.material.chip.ChipGroup>
+            android:layout_weight="1"
+            android:text="@string/folder_rename" />
+
+        <Button
+            android:id="@+id/folder_delete"
+            style="@style/Widget.MangaTranslator.ButtonBar"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/folder_delete" />
+    </LinearLayout>
 </LinearLayout>

@@ -5,6 +5,8 @@ import android.view.View
 import android.widget.*
 import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.lifecycleScope
+import androidx.core.widget.doAfterTextChanged
+import com.google.android.material.button.MaterialButton
 import com.manga.translate.R
 import com.manga.translate.databinding.DialogAiProviderBinding
 import com.manga.translate.databinding.DialogLlmParamsBinding
@@ -16,15 +18,26 @@ import com.manga.translate.network.LlmClient
 import com.manga.translate.network.LlmRequestException
 import com.manga.translate.settings.*
 import com.manga.translate.settings.ui.SettingsFragment
+import com.manga.translate.settings.ui.SettingsSetupDialogs
+import com.manga.translate.settings.ui.showTextFallbackSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
+internal fun SettingsFragment.saveSecurely(save: () -> Unit): Boolean = try {
+    save()
+    true
+} catch (_: Exception) {
+    Toast.makeText(requireContext(), R.string.setup_unavailable, Toast.LENGTH_LONG).show()
+    false
+}
+
 internal class AiModelDialogs(
     private val fragment: SettingsFragment,
     private val settings: SettingsStore,
-    private val client: LlmClient
+    private val client: LlmClient,
+    private val setupDialogs: SettingsSetupDialogs
 ) {
     private val context get() = fragment.requireContext()
     private val store get() = settings.aiCatalog
@@ -37,7 +50,7 @@ internal class AiModelDialogs(
     private fun row() = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
     private fun LinearLayout.flex(v: View) = addView(v, LinearLayout.LayoutParams(0, -2, 1f))
     private fun scroll(v: View) = ScrollView(context).apply { clipToPadding = false; addView(v) }
-    private fun button(label: String, action: () -> Unit) = Button(context).apply {
+    private fun button(label: String, action: () -> Unit) = MaterialButton(context).apply {
         text = label
         isAllCaps = false
         setOnClickListener { action() }
@@ -155,6 +168,13 @@ internal class AiModelDialogs(
         val b = DialogAiProviderBinding.inflate(fragment.layoutInflater)
         b.apiUrlInput.setText(p.url)
         b.apiKeyInput.setText(p.key)
+        b.apiKeyInput.isSaveEnabled = false
+        b.apiUrlInput.doAfterTextChanged { value ->
+            if (value.toString().trim() != p.url && b.apiKeyInput.text.toString() == p.key && p.key.isNotBlank()) {
+                b.apiKeyInput.text?.clear()
+                b.apiKeyInput.error = string(R.string.setup_reenter)
+            }
+        }
         b.apiTimeoutInput.setText(p.timeout.toString())
         b.apiRetryCountInput.setText(p.retries.toString())
         var format = p.format
@@ -181,7 +201,12 @@ internal class AiModelDialogs(
                     b.apiRetryCountInput.error = string(R.string.ai_invalid_value)
                 else -> {
                     val saved = p.withConnection(url, b.apiKeyInput.text.toString().trim(), format, timeout, retries)
-                    store.update { it.saveProvider(p.id, saved) }
+                    try {
+                        store.update { it.saveProvider(p.id, saved) }
+                    } catch (_: Exception) {
+                        b.apiKeyInput.error = string(R.string.setup_unavailable)
+                        return@setOnClickListener
+                    }
                     updated(saved.id)
                     dialog.dismiss()
                 }
@@ -190,8 +215,10 @@ internal class AiModelDialogs(
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
             val count = store.load().models.count { it.provider == p.id }
             confirmDelete(fragment.getString(R.string.ai_delete_provider, p.domain, count)) {
-                store.update { c -> c.remove(c.models.filter { it.provider == p.id }.map { it.id }.toSet())
-                    .copy(providers = c.providers.filterNot { it.id == p.id }) }
+                if (!fragment.saveSecurely {
+                    store.update { c -> c.remove(c.models.filter { it.provider == p.id }.map { it.id }.toSet())
+                        .copy(providers = c.providers.filterNot { it.id == p.id }) }
+                }) return@confirmDelete
                 updated(store.load().providers.firstOrNull()?.id)
                 dialog.dismiss()
             }
@@ -247,16 +274,24 @@ internal class AiModelDialogs(
         }
         body.addView(button(string(R.string.model_context_title)) { editLimits(model, cap.limits) { cap = cap.copy(limits = it) } })
         body.addView(button(string(R.string.llm_params_title)) { editGeneration(params) { params = it } })
+        lateinit var dialog: AlertDialog
+        fun save(test: Boolean) {
+            if (!fragment.saveSecurely { store.update { it.save(model.withEdits(cap, params)) } }) return
+            dialog.dismiss()
+            updated()
+            if (test) setupDialogs.confirmTranslation(store.load().api(model.id))
+        }
+        body.addView(button(string(R.string.setup_save_test)) { save(test = true) })
         val builder = AlertDialog.Builder(context).setTitle(model.name).setView(scroll(body))
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                store.update { it.save(model.withEdits(cap, params)) }
-                updated()
-            }.setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok, null).setNegativeButton(android.R.string.cancel, null)
         if (store.load().model(model.id) != null) builder.setNeutralButton(R.string.folder_delete, null)
-        val dialog = builder.show()
+        dialog = builder.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { save(test = false) }
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
             confirmDelete(fragment.getString(R.string.ai_provider_profiles_delete_confirm, model.name)) {
-                store.update { it.remove(setOf(model.id)) }; dialog.dismiss(); updated()
+                if (!fragment.saveSecurely { store.update { it.remove(setOf(model.id)) } }) return@confirmDelete
+                dialog.dismiss()
+                updated()
             }
         }
     }
@@ -318,6 +353,17 @@ internal class AiModelDialogs(
         var vl = catalog.vl
         val drafts = mutableMapOf<String, LlmParameterSettings>()
         val body = column()
+        lateinit var dialog: AlertDialog
+        fun save(): Boolean {
+            if (!fragment.saveSecurely {
+                store.update { c -> c.copy(main = main, vl = vl, models = c.models.map { m ->
+                    drafts[m.id]?.let { m.copy(parameters = it) } ?: m
+                }) }
+            }) return false
+            dialog.dismiss()
+            fragment.reloadSettingsUiFromStore()
+            return true
+        }
         fun render() {
             body.removeAllViews()
             fun role(visual: Boolean) {
@@ -374,14 +420,21 @@ internal class AiModelDialogs(
             }
             role(false)
             role(true)
+            body.addView(button(string(R.string.text_fallback_settings)) {
+                if (main == catalog.main && vl == catalog.vl && drafts.isEmpty()) {
+                    fragment.showTextFallbackSettings()
+                } else {
+                    AlertDialog.Builder(context).setMessage(R.string.setup_save_roles)
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(android.R.string.ok) { _, _ ->
+                            if (save()) fragment.showTextFallbackSettings()
+                        }.show()
+                }
+            })
         }
         render()
-        AlertDialog.Builder(context).setTitle(R.string.ai_roles_button).setView(scroll(body))
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                store.update { c -> c.copy(main = main, vl = vl, models = c.models.map { m ->
-                    drafts[m.id]?.let { m.copy(parameters = it) } ?: m
-                }) }
-                fragment.reloadSettingsUiFromStore()
-            }.setNegativeButton(android.R.string.cancel, null).show()
+        dialog = AlertDialog.Builder(context).setTitle(R.string.ai_roles_button).setView(scroll(body))
+            .setPositiveButton(android.R.string.ok, null).setNegativeButton(android.R.string.cancel, null).show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { save() }
     }
 }

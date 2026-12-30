@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginBottom="8dp"
-    android:background="@drawable/bg_dialog_card"
+    android:background="@drawable/bg_soft_panel"
     android:gravity="center_vertical"
     android:orientation="horizontal"
     android:paddingStart="12dp"

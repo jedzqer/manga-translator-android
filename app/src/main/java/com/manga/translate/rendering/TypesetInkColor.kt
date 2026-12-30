@@ -82,7 +82,7 @@ private fun classifyPaperAndBlack(source: Bitmap, interior: ByteArray): ByteArra
 
 /** Conservative pre-model check, restricted to the detector's shrunken bubble contour. */
 internal fun plainWhiteBubbleOverlay(
-    source: Bitmap, polygon: List<Float>, bounds: RectF
+    source: Bitmap, polygon: List<Float>, bounds: RectF, allowFastFill: Boolean = false
 ): TypesetOverlays.Patch? {
     if (polygon.size < 6) return null
     val mask = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
@@ -99,7 +99,14 @@ internal fun plainWhiteBubbleOverlay(
     } finally {
         mask.recycle()
     }
-    return if (isPlainBlackOnWhite(source, interior)) TypesetOverlays.Patch(null, bounds, null) else null
+    if (isPlainBlackOnWhite(source, interior)) return TypesetOverlays.Patch(null, bounds, null)
+    if (!allowFastFill) return null
+    val pixels = IntArray(interior.size)
+    source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
+    val colors = uniformBubbleColors(pixels, interior, source.width) ?: return null
+    for (i in pixels.indices) pixels[i] = if (interior[i].toInt() == 0) Color.TRANSPARENT else colors.paper
+    return TypesetOverlays.Patch(Bitmap.createBitmap(pixels, source.width, source.height, Bitmap.Config.ARGB_8888),
+        bounds, TypesetInk(colors.ink))
 }
 
 internal fun isPlainBlackOnWhite(source: Bitmap, interior: ByteArray): Boolean {

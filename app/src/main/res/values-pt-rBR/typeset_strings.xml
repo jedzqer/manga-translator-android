@@ -1,0 +1,12 @@
+<resources>
+    <string name="typeset_again">Refazer composição</string>
+    <string name="typeset_page">Refazer composição da página</string>
+    <string name="typeset_smart">Inteligente</string>
+    <string name="typeset_fast">Rápida</string>
+    <string name="typeset_hint">Refaz a pasta com imagens originais e traduções salvas. O modo rápido preenche fundos uniformes e usa reparo inteligente nas demais áreas. As seleções para manter o texto original serão redefinidas.</string>
+    <string name="typeset_keep_hint">Refazer página · Marque onde manter o original até refazer ou limpar o cache</string>
+    <string name="typeset_enable_first">Ative a composição desta pasta na biblioteca primeiro.</string>
+    <string name="typeset_page_empty">Esta página não tem traduções para compor.</string>
+    <string name="typeset_missing_image">Imagem original ausente — %1$s</string>
+    <string name="typeset_failed_pages">Falha ao reparar as páginas %1$s. Os reparos anteriores disponíveis foram mantidos.</string>
+</resources>

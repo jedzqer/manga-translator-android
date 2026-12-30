@@ -15,19 +15,19 @@
             android:layout_height="wrap_content"
             android:text="@string/floating_region_configuration_note"
             android:textAppearance="@style/Widget.MangaTranslator.BodyMuted" />
-        <androidx.appcompat.widget.AppCompatButton
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/region_confirm"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:minHeight="48dp"
             android:text="@string/overlay_confirm_button" />
-        <androidx.appcompat.widget.AppCompatButton
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/region_full_screen"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:minHeight="48dp"
             android:text="@string/floating_region_full_screen" />
-        <androidx.appcompat.widget.AppCompatButton
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/region_cancel"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

@@ -136,8 +136,6 @@ data class OcrApiSettings(
     val modelName: String,
     val timeoutSeconds: Int,
     val apiOcrConcurrencyLimit: Int = 1,
-    // 0 = auto (determined by device performance); positive = manual override
-    val localOcrConcurrencyLimit: Int = 0,
     val ocrApiFormat: OcrApiFormat = OcrApiFormat.OPENAI_COMPATIBLE,
     val apiSupplementEnabled: Boolean = false,
     val manualBubblesUseApi: Boolean = false,
@@ -278,6 +276,7 @@ internal data class SettingsPersistenceResult(
 )
 
 class SettingsStore(context: Context) {
+    internal val textFallback = TextFallbackStore(context.applicationContext)
     private val storage = SettingsStoreStorage(context)
     private val apiSettingsStore = ApiSettingsStore(storage)
     private val ocrSettingsStore = OcrSettingsStore(storage)
@@ -299,6 +298,7 @@ class SettingsStore(context: Context) {
     private val missingModel = ApiSettings("", "", "")
     internal fun visualTranslationModel(): ApiSettings? = aiCatalog.load().let { it.visionApi(it.vl ?: it.main)?.takeIf(ApiSettings::isValid) }
     internal fun providerFor(settings: ApiSettings) = aiCatalog.existing()?.provider(settings.providerId)
+        ?.takeIf { it.url == settings.apiUrl && it.format == settings.apiFormat }
     internal fun timeoutMs(settings: ApiSettings) = providerFor(settings)?.let { it.timeout * 1000 } ?: loadApiTimeoutMs()
     internal fun retries(settings: ApiSettings) = providerFor(settings)?.retries ?: loadApiRetryCount()
 
@@ -327,8 +327,7 @@ class SettingsStore(context: Context) {
     fun loadResolvedFloatingTranslateApiSettings(): ApiSettings {
         val floating = loadFloatingTranslateApiSettings()
         val main = load()
-        return main.copy(apiUrl = floating.apiUrl.ifBlank { main.apiUrl }, apiKey = floating.apiKey.ifBlank { main.apiKey },
-            modelName = floating.modelName.ifBlank { main.modelName })
+        return floating.resolveAgainst(main)
     }
 
     fun saveFloatingTranslateApiSettings(settings: FloatingTranslateApiSettings) {
@@ -560,7 +559,7 @@ class SettingsStore(context: Context) {
         internal const val KEY_FLOATING_MODEL_NAME = "floating_model_name"
         internal const val KEY_FLOATING_TIMEOUT_SECONDS = "floating_timeout_seconds"
         internal const val KEY_FLOATING_USE_VL_DIRECT_TRANSLATE = "floating_use_vl_direct_translate"
-        internal const val KEY_FLOATING_VL_TRANSLATE_CONCURRENCY = "floating_vl_translate_concurrency"
+        internal const val KEY_FLOATING_AI_API_CONCURRENCY = "floating_ai_api_concurrency"
         internal const val KEY_FLOATING_OCR_CONCURRENCY = "floating_ocr_concurrency"
         internal const val KEY_FLOATING_PROOFREADING_MODE_ENABLED =
             "floating_proofreading_mode_enabled"
@@ -585,7 +584,6 @@ class SettingsStore(context: Context) {
             "floating_bubble_auto_adapt_color"
         internal const val KEY_OCR_API_TIMEOUT_SECONDS = "ocr_api_timeout_seconds"
         internal const val KEY_OCR_API_CONCURRENCY = "ocr_api_concurrency"
-        internal const val KEY_LOCAL_OCR_CONCURRENCY = "local_ocr_concurrency"
         internal const val KEY_OCR_API_FORMAT = "ocr_api_format"
         internal const val KEY_NORMAL_BUBBLE_TEXT_FILL_PERCENT = "normal_bubble_text_fill_percent"
         internal const val KEY_NORMAL_FREE_BUBBLE_TEXT_FILL_PERCENT = "normal_free_bubble_text_fill_percent"
@@ -640,7 +638,6 @@ class SettingsStore(context: Context) {
         internal const val KEY_LLM_TOP_K = "llm_top_k"
         internal const val KEY_LLM_MAX_OUTPUT_TOKENS = "llm_max_output_tokens"
         internal const val KEY_LLM_ENABLE_THINKING = "llm_enable_thinking"
-        internal const val KEY_LLM_THINKING_BUDGET = "llm_thinking_budget"
         internal const val KEY_LLM_THINKING_LENGTH = "llm_thinking_length"
         internal const val KEY_LLM_FREQUENCY_PENALTY = "llm_frequency_penalty"
         internal const val KEY_LLM_PRESENCE_PENALTY = "llm_presence_penalty"
@@ -648,8 +645,8 @@ class SettingsStore(context: Context) {
         internal const val KEY_TRANSLATION_STYLE = "translation_style"
         // 仅作变更通知 topic id 使用，实际数据存于 ai_provider_profiles.json
         internal const val KEY_AI_PROVIDER_PROFILES_STATE = "ai_provider_profiles_state"
-        internal const val LEGACY_SETTINGS_JSON_VERSION = 1
-        internal const val SETTINGS_JSON_SCHEMA_VERSION = 2
+        internal const val REQUEST_PARAMETERS_VERSION = 2
+        internal const val PROVIDER_PROFILES_VERSION = 3
         internal const val DEFAULT_TRANSLATION_STYLE =
             "请以普通日漫翻译风格翻译，语言自然流畅，符合中文漫画阅读习惯。"
         internal const val DEFAULT_TRANSLATION_STYLE_HANT =
@@ -664,9 +661,6 @@ class SettingsStore(context: Context) {
         internal const val DEFAULT_OCR_API_CONCURRENCY = 3
         const val MIN_OCR_API_CONCURRENCY = 1
         const val MAX_OCR_API_CONCURRENCY = 50
-        internal const val DEFAULT_LOCAL_OCR_CONCURRENCY = 0
-        internal const val MIN_LOCAL_OCR_CONCURRENCY = 0
-        internal const val MAX_LOCAL_OCR_CONCURRENCY = 8
         internal const val DEFAULT_FLOATING_OCR_CONCURRENCY = 1
         internal const val MIN_FLOATING_OCR_CONCURRENCY = 1
         internal const val MAX_FLOATING_OCR_CONCURRENCY = 50

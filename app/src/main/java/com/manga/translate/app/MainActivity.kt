@@ -17,17 +17,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.appcompat.widget.AppCompatButton
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import androidx.core.view.forEachIndexed
 import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import com.google.android.material.switchmaterial.SwitchMaterial
-import com.google.android.material.tabs.TabLayoutMediator
+import com.google.android.material.materialswitch.MaterialSwitch
 import com.manga.translate.R
 import com.manga.translate.background.TranslationKeepAliveService
 import com.manga.translate.databinding.ActivityMainBinding
@@ -47,7 +46,6 @@ import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
-    private lateinit var pagerAdapter: MainPagerAdapter
     private val appContainer by lazy(LazyThreadSafetyMode.NONE) { applicationContext.appContainer }
     private val settingsStore by lazy(LazyThreadSafetyMode.NONE) { appContainer.settingsStore }
     private val crashStateStore by lazy(LazyThreadSafetyMode.NONE) { appContainer.crashStateStore }
@@ -125,26 +123,35 @@ class MainActivity : AppCompatActivity() {
         )
         CustomThemeUiApplier.applyToActivity(this)
 
-        pagerAdapter = MainPagerAdapter(this)
-        binding.mainPager.adapter = pagerAdapter
+        binding.mainPager.adapter = MainPagerAdapter(this)
         if (savedInstanceState == null) {
             binding.mainPager.setCurrentItem(MainPagerAdapter.LIBRARY_INDEX, false)
         }
-        binding.mainPager.isUserInputEnabled =
-            binding.mainPager.currentItem != MainPagerAdapter.READING_INDEX
-        TabLayoutMediator(binding.mainTabs, binding.mainPager) { tab, position ->
-            tab.setText(pagerAdapter.getTitleRes(position))
-        }.attach()
-        binding.mainPager.registerOnPageChangeCallback(object : androidx.viewpager2.widget.ViewPager2.OnPageChangeCallback() {
-            override fun onPageSelected(position: Int) {
-                binding.mainPager.isUserInputEnabled = position != MainPagerAdapter.READING_INDEX
+        val destinations = binding.mainNavigation.menu
+        destinations.forEachIndexed { position, item ->
+            item.setOnMenuItemClickListener {
+                switchToTab(position)
+                false // Let BottomNavigationView update its checked state.
             }
+        }
+        fun updateNavigation(position: Int) {
+            destinations.getItem(position).isChecked = true
+            binding.mainPager.isUserInputEnabled = position != MainPagerAdapter.READING_INDEX
+        }
+        updateNavigation(binding.mainPager.currentItem)
+        binding.mainPager.registerOnPageChangeCallback(object : androidx.viewpager2.widget.ViewPager2.OnPageChangeCallback() {
+            override fun onPageSelected(position: Int) = updateNavigation(position)
         })
         observeGlobalProgress()
-        requestNotificationPermissionIfNeeded()
+        val sharedLaunch = intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE
+        if (!sharedLaunch) {
+            requestNotificationPermissionIfNeeded()
+        }
         maybeShowCrashDialog()
         scheduleUpdateCheck()
-        handleLaunchIntent(intent)
+        if (savedInstanceState == null || !sharedLaunch) {
+            handleLaunchIntent(intent)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -161,7 +168,13 @@ class MainActivity : AppCompatActivity() {
         binding.mainPager.isUserInputEnabled = enabled
     }
 
+    private val sharedImageImport = com.manga.translate.library.SharedImageImport(this)
+
     private fun handleLaunchIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE) {
+            sharedImageImport.receive(intent) { switchToTab(MainPagerAdapter.LIBRARY_INDEX) }
+            return
+        }
         if (intent?.getBooleanExtra(TranslationKeepAliveService.EXTRA_OPEN_LIBRARY_TAB, false) == true) {
             switchToTab(MainPagerAdapter.LIBRARY_INDEX)
             intent.removeExtra(TranslationKeepAliveService.EXTRA_OPEN_LIBRARY_TAB)
@@ -209,11 +222,11 @@ class MainActivity : AppCompatActivity() {
         val latestContentView = dialogView.findViewById<TextView>(R.id.update_dialog_latest_content)
         val historyContainer = dialogView.findViewById<android.view.View>(R.id.update_dialog_history_container)
         val historyContentView = dialogView.findViewById<TextView>(R.id.update_dialog_history_content)
-        val previewSwitch = dialogView.findViewById<SwitchMaterial>(R.id.update_dialog_preview_switch)
+        val previewSwitch = dialogView.findViewById<MaterialSwitch>(R.id.update_dialog_preview_switch)
         val actionsContainer = dialogView.findViewById<View>(R.id.update_dialog_actions)
-        val negativeButton = dialogView.findViewById<AppCompatButton>(R.id.update_dialog_negative_button)
-        val neutralButton = dialogView.findViewById<AppCompatButton>(R.id.update_dialog_neutral_button)
-        val positiveButton = dialogView.findViewById<AppCompatButton>(R.id.update_dialog_positive_button)
+        val negativeButton = dialogView.findViewById<android.widget.Button>(R.id.update_dialog_negative_button)
+        val neutralButton = dialogView.findViewById<android.widget.Button>(R.id.update_dialog_neutral_button)
+        val positiveButton = dialogView.findViewById<android.widget.Button>(R.id.update_dialog_positive_button)
         latestTitleView.text = getString(
             if (updateInfo.releaseChannel == ReleaseChannel.PREVIEW) {
                 R.string.update_dialog_latest_header_preview
@@ -234,10 +247,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle(titleOverride ?: getString(R.string.update_dialog_title, versionLabel))
             .setView(dialogView)
             .create()
-        styleUpdateDialogButton(negativeButton)
-        styleUpdateDialogButton(neutralButton)
-        styleUpdateDialogButton(positiveButton)
-        actionsContainer.visibility = View.VISIBLE
+        CustomThemeUiApplier.apply(dialogView)
         negativeButton.text = getString(
             if (showIgnoreButton) R.string.update_dialog_ignore else R.string.update_dialog_cancel
         )
@@ -266,30 +276,6 @@ class MainActivity : AppCompatActivity() {
             }
             contentScrollView.requestLayout()
             actionsContainer.requestLayout()
-        }
-    }
-
-    private fun styleUpdateDialogButton(button: AppCompatButton) {
-            button.background = ContextCompat.getDrawable(this, R.drawable.bg_sticker_control)
-        button.setTextColor(resolveThemeButtonTextColor())
-        button.isAllCaps = false
-        button.visibility = View.VISIBLE
-    }
-
-    private fun resolveThemeButtonTextColor(): Int {
-        return when (settingsStore.loadThemeMode()) {
-            ThemeMode.PASTEL -> ContextCompat.getColor(this, R.color.pastel_button_text)
-            ThemeMode.DEEP_SEA -> ContextCompat.getColor(this, R.color.deep_sea_button_text)
-            ThemeMode.RETRO -> ContextCompat.getColor(this, R.color.retro_button_text)
-            ThemeMode.CUSTOM -> ThemePaletteRuntime.customPalette?.buttonText
-                ?: ContextCompat.getColor(this, R.color.light_button_text)
-            else -> if (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
-                android.content.res.Configuration.UI_MODE_NIGHT_YES
-            ) {
-                ContextCompat.getColor(this, R.color.dark_button_text)
-            } else {
-                ContextCompat.getColor(this, R.color.light_button_text)
-            }
         }
     }
 
@@ -376,7 +362,7 @@ class MainActivity : AppCompatActivity() {
         val uri = androidx.core.content.FileProvider.getUriForFile(
             this,
             "$packageName.fileprovider",
-            latest
+            AppLogger.shareableLog(latest)
         )
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
@@ -510,13 +496,13 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        binding.globalProgressText.text = buildCompactProgressText(state)
+        binding.globalProgressCard.text = buildCompactProgressText(state)
         val textColor = if (state.error) {
-            ContextCompat.getColor(this, android.R.color.holo_red_dark)
+            resolveColorAttr(androidx.appcompat.R.attr.colorError)
         } else {
-            resolveColorAttr(R.attr.buttonTextColor)
+            ThemePaletteRuntime.customPalette?.buttonText ?: resolveColorAttr(R.attr.buttonTextColor)
         }
-        binding.globalProgressText.setTextColor(textColor)
+        binding.globalProgressCard.setTextColor(textColor)
 
         if (binding.globalProgressCard.visibility != android.view.View.VISIBLE) {
             binding.globalProgressCard.alpha = 0f

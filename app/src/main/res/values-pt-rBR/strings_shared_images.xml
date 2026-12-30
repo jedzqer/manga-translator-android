@@ -1,0 +1,8 @@
+<resources>
+    <string name="shared_folder">Imagens compartilhadas</string>
+    <string name="shared_new">Nova pasta de imagens compartilhadas</string>
+    <string name="shared_copying">Verificando e importando imagens localmente…</string>
+    <string name="shared_added">%1$d imagens importadas. Duplicatas ignoradas.</string>
+    <string name="shared_select">Escolha a pasta local · Total de imagens %1$d</string>
+    <string name="shared_error">Falha ao importar. Verifique o acesso e o espaço livre. Até 100 imagens JPG, PNG ou WebP, 64 MiB cada e 512 MiB no total.</string>
+</resources>

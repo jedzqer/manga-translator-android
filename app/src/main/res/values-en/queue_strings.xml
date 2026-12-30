@@ -1,0 +1,29 @@
+<resources>
+    <string name="queue_title">Translation queue</string>
+    <string name="queue_count">%1$s · %2$d</string>
+    <string name="status_folder">Folder</string>
+    <string name="status_recover">Recovery</string>
+    <string name="queue_running">Running</string>
+    <string name="queue_waiting">Waiting</string>
+    <string name="queue_pausing">Pausing after current batches finish</string>
+    <string name="queue_paused">Paused</string>
+    <string name="queue_ack">Waiting for error acknowledgment</string>
+    <string name="queue_hold">Pause queue after current task</string>
+    <string name="queue_continue">Resume queue</string>
+    <string name="queue_pause">Pause current task</string>
+    <string name="queue_resume">Resume current task</string>
+    <string name="queue_top">Move to front</string>
+    <string name="queue_remove">Remove from queue</string>
+    <string name="queue_clear">Clear waiting tasks</string>
+    <string name="queue_retry">Retry failed pages</string>
+    <string name="queue_missing">Fill gaps only</string>
+    <string name="queue_hint">Tap a task to manage it. The queue clears when the app process ends.</string>
+    <string name="queue_lifetime">The queue clears when the app process ends.</string>
+    <string name="queue_empty">Queue is empty</string>
+    <string name="queue_recent">Recent tasks</string>
+    <string name="queue_queued">Added to translation queue</string>
+    <string name="queue_route_changed">Image upload settings changed. Submit the task again to confirm.</string>
+    <string name="queue_sources_changed">These images changed or cannot be read. Review and resubmit to approve upload.\n%1$s</string>
+    <string name="backup_limit_exceeded">Backups allow 8 GiB unpacked and 100,000 entries including folders and manifests. Back up settings separately. Export typeset images in batches for reading. Keep originals and editable translations on this device.</string>
+    <string name="backup_conflicts">Kept local images. Skipped translations for %1$d pages with different or unverifiable images.</string>
+</resources>

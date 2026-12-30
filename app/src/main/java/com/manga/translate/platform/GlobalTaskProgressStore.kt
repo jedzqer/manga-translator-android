@@ -71,6 +71,8 @@ internal object GlobalTaskProgressStore {
 
 /** A producer keeps this identity for its whole lifetime, including queued callbacks. */
 internal class TaskProgressWriter(val taskId: String) {
+    var terminalDetail: (String) -> String = { it }
+
     fun show(
         title: String,
         detail: String,
@@ -95,31 +97,34 @@ internal class TaskProgressWriter(val taskId: String) {
     }
 
     fun complete(title: String, detail: String) {
+        val summary = terminalDetail(detail)
         GlobalTaskProgressStore.update(taskId) { it.copy(
             visible = true,
             title = title,
-            detail = detail,
+            detail = summary,
             terminal = true, stage = null, progress = null, total = null, failedCount = null,
-            folderLeft = detail, folderRight = ""
+            folderLeft = summary, folderRight = ""
         ) }
     }
 
     fun fail(title: String, detail: String) {
+        val summary = terminalDetail(detail)
         GlobalTaskProgressStore.update(taskId) { it.copy(
             visible = true,
             title = title,
-            detail = detail,
+            detail = summary,
             terminal = true,
             error = true, stage = null, progress = null, total = null, failedCount = null,
-            folderLeft = detail, folderRight = ""
+            folderLeft = summary, folderRight = ""
         ) }
     }
 
     fun cancel(title: String, detail: String) {
+        val summary = terminalDetail(detail)
         GlobalTaskProgressStore.update(taskId) { it.copy(
-            visible = true, title = title, detail = detail,
+            visible = true, title = title, detail = summary,
             terminal = true, canceled = true, stage = null, progress = null, total = null, failedCount = null,
-            folderLeft = detail, folderRight = ""
+            folderLeft = summary, folderRight = ""
         ) }
     }
 

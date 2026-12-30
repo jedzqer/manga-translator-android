@@ -1,0 +1,17 @@
+<resources>
+    <string name="setup_guide">Setup guide</string>
+    <string name="setup_skip">Skip</string>
+    <string name="setup_done">Done</string>
+    <string name="setup_send">Send test</string>
+    <string name="setup_charge">Send one request to %1$s (%2$s)? Charges may apply. The translation test sends Hello! with your current prompt, style and custom parameters. No manga images or saved translations are sent.</string>
+    <string name="setup_save_test">Save and test short translation</string>
+    <string name="setup_save_roles">Save the current model selections and parameters before choosing fallback models?</string>
+    <string name="setup_short">Test short translation</string>
+    <string name="setup_elapsed">%1$s · %2$d ms</string>
+    <string name="setup_ok">Short translation passed the response format check</string>
+    <string name="setup_bad">Test failed. Check the model and response format.</string>
+    <string name="setup_busy">Testing connection…</string>
+    <string name="setup_welcome">Choose your language, translation target and AI model. Connection tests require confirmation.</string>
+    <string name="setup_reenter">The address changed. Enter the key again.</string>
+    <string name="setup_unavailable">Unable to store the key securely. Your previous settings are intact. Try again later.</string>
+</resources>

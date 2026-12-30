@@ -2,7 +2,6 @@ package com.manga.translate.translation
 
 import com.manga.translate.library.LibraryPreferencesGateway
 import com.manga.translate.library.LibraryRepository
-import com.manga.translate.model.TranslationLanguage
 import com.manga.translate.settings.SettingsStore
 import com.manga.translate.storage.TranslationTaskDescriptor
 import com.manga.translate.storage.TranslationTaskPersistence
@@ -37,11 +36,8 @@ internal class FolderTranslationTaskFactory(
 
     fun buildFolderTask(folder: File, images: List<File>, force: Boolean): FolderTranslationTask {
         val ocrSettings = settingsStore.loadOcrApiSettings()
-        val useLocalOcr = ocrSettings.useLocalOcr
-        val language = TranslationLanguage.resolveForOcr(
-            preferencesGateway.getTranslationLanguage(folder),
-            useLocalOcr
-        )
+        // Preserve the requested language for preflight and for VL, which bypasses local OCR.
+        val language = preferencesGateway.getTranslationLanguage(folder)
         val requestedVl = preferencesGateway.isVlDirectTranslateEnabled(folder)
         val useVl = requestedVl && settingsStore.visualTranslationModel() != null
         if (requestedVl && !useVl) {

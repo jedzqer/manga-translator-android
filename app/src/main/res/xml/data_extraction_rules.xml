@@ -1,2 +1,20 @@
-<?xml version="1.0" encoding="utf-8"?>
-<data-extraction-rules />
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="manga_translate_settings.xml" />
+        <exclude domain="sharedpref" path="text_fallback_consent.xml" />
+        <exclude domain="file" path="ai_provider_profiles.json" />
+        <exclude domain="file" path="ai_provider_profiles.json.bak" />
+        <exclude domain="file" path="ai_provider_profiles.json.new" />
+        <exclude domain="file" path="logs/" />
+        <exclude domain="external" path="log/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="manga_translate_settings.xml" />
+        <exclude domain="sharedpref" path="text_fallback_consent.xml" />
+        <exclude domain="file" path="ai_provider_profiles.json" />
+        <exclude domain="file" path="ai_provider_profiles.json.bak" />
+        <exclude domain="file" path="ai_provider_profiles.json.new" />
+        <exclude domain="file" path="logs/" />
+        <exclude domain="external" path="log/" />
+    </device-transfer>
+</data-extraction-rules>

@@ -1,0 +1,72 @@
+<resources>
+    <style name="Widget.MangaTranslator.LibraryShortcut" parent="Widget.MangaTranslator.FolderAction">
+        <item name="android:minHeight">80dp</item>
+        <item name="android:paddingStart">8dp</item>
+        <item name="android:paddingEnd">8dp</item>
+        <item name="android:paddingTop">12dp</item>
+        <item name="android:paddingBottom">12dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:gravity">center</item>
+        <item name="cornerRadius">16dp</item>
+        <item name="iconSize">24dp</item>
+        <item name="iconGravity">top</item>
+        <item name="iconPadding">6dp</item>
+    </style>
+
+    <style name="Widget.MangaTranslator.LibraryRow" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:baselineAligned">false</item>
+        <item name="android:gravity">center_vertical</item>
+    </style>
+
+    <style name="Widget.MangaTranslator.FolderAction" parent="Widget.MangaTranslator.Button">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+    </style>
+
+    <style name="Widget.MangaTranslator.FolderCommand" parent="Widget.MangaTranslator.FolderAction">
+        <item name="android:minHeight">60dp</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:paddingStart">10dp</item>
+        <item name="android:paddingEnd">10dp</item>
+        <item name="cornerRadius">16dp</item>
+    </style>
+
+    <style name="Widget.MangaTranslator.FolderSettingsRow" parent="Widget.MangaTranslator.SettingsRow">
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textAppearance">?attr/textAppearanceBodyMedium</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:paddingBottom">8dp</item>
+        <item name="iconSize">20dp</item>
+        <item name="iconPadding">12dp</item>
+    </style>
+
+    <style name="Widget.MangaTranslator.FolderSetting" parent="Widget.MangaTranslator.LibraryRow">
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:minHeight">48dp</item>
+    </style>
+
+    <style name="Widget.MangaTranslator.FolderSettingLabel" parent="">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textAppearance">?attr/textAppearanceBodyMedium</item>
+        <item name="android:background">?attr/selectableItemBackground</item>
+    </style>
+
+    <style name="Widget.MangaTranslator.FolderTag" parent="">
+        <item name="android:background">@drawable/bg_status_chip</item>
+        <item name="android:textAppearance">@style/Widget.MangaTranslator.BodyMuted</item>
+        <item name="android:paddingStart">8dp</item>
+        <item name="android:paddingEnd">8dp</item>
+        <item name="android:paddingTop">4dp</item>
+        <item name="android:paddingBottom">4dp</item>
+    </style>
+</resources>

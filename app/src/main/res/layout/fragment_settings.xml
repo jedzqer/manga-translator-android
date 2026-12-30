@@ -4,329 +4,215 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:clipChildren="false"
     android:clipToPadding="false"
     android:fillViewport="true"
     android:paddingStart="16dp"
-    android:paddingTop="8dp"
     android:paddingEnd="16dp"
-    android:paddingBottom="20dp">
+    android:paddingBottom="16dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:clipChildren="false"
-        android:clipToPadding="false"
         android:orientation="vertical">
 
-        <LinearLayout
+        <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="0dp"
-            android:background="@drawable/bg_surface_card"
-            android:clipChildren="false"
-            android:clipToPadding="false"
-            android:orientation="vertical"
-            android:padding="18dp">
+            android:gravity="center_vertical"
+            android:minHeight="64dp"
+            android:text="@string/tab_settings"
+            android:textAppearance="@style/Widget.MangaTranslator.Title" />
+
+        <LinearLayout
+            style="@style/Widget.MangaTranslator.SettingsGroup">
 
             <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/settings_group_api"
-                style="@style/Widget.MangaTranslator.SectionTab" />
+                style="@style/Widget.MangaTranslator.SettingsHeading"
+                android:text="@string/settings_group_api_title" />
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="@string/settings_group_api_title"
-                android:textAppearance="@style/Widget.MangaTranslator.CardTitle" />
-
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/local_network_permission_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                style="@style/Widget.MangaTranslator.SettingsRow"
+                android:text="@string/local_network_permission_button"
                 android:visibility="gone"
-                android:text="@string/local_network_permission_button" />
+                app:icon="@drawable/ic_settings_network" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/ai_catalog_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/ai_catalog_button" />
+                style="@style/Widget.MangaTranslator.SettingsRow"
+                android:text="@string/ai_catalog_button"
+                app:icon="@drawable/ic_settings_models" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/ai_roles_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/ai_roles_button" />
+                style="@style/Widget.MangaTranslator.SettingsRow"
+                android:text="@string/ai_roles_button"
+                app:icon="@drawable/ic_settings_primary_model" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/custom_request_params_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/custom_request_params_button" />
+                style="@style/Widget.MangaTranslator.SettingsRow"
+                android:text="@string/custom_request_params_button"
+                app:icon="@drawable/ic_settings_parameters" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/translation_request_settings_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/translation_request_settings_button" />
+                style="@style/Widget.MangaTranslator.SettingsRow"
+                android:text="@string/translation_request_settings_button"
+                app:icon="@drawable/ic_settings_requests" />
         </LinearLayout>
 
         <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:background="@drawable/bg_surface_card"
-            android:clipChildren="false"
-            android:clipToPadding="false"
-            android:orientation="vertical"
-            android:padding="18dp">
+            style="@style/Widget.MangaTranslator.SettingsGroup"
+            android:layout_marginTop="12dp">
 
             <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/settings_group_translation"
-                style="@style/Widget.MangaTranslator.SectionTab" />
+                style="@style/Widget.MangaTranslator.SettingsHeading"
+                android:text="@string/settings_group_translation_title" />
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="@string/settings_group_translation_title"
-                android:textAppearance="@style/Widget.MangaTranslator.CardTitle" />
-
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/ocr_settings_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/ocr_settings_button" />
+                style="@style/Widget.MangaTranslator.SettingsRow"
+                android:text="@string/ocr_settings_button"
+                app:icon="@drawable/ic_settings_ocr" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/translation_style_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/translation_style_button" />
+                style="@style/Widget.MangaTranslator.SettingsRow"
+                android:text="@string/translation_style_button"
+                app:icon="@drawable/ic_settings_style" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/translation_target_language_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/translation_target_language_button" />
+                style="@style/Widget.MangaTranslator.SettingsRow"
+                android:text="@string/translation_target_language_button"
+                app:icon="@drawable/ic_selection_translate" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/custom_prompt_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/custom_prompt_title" />
+                style="@style/Widget.MangaTranslator.SettingsRow"
+                android:text="@string/custom_prompt_title"
+                app:icon="@drawable/ic_settings_prompt" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/floating_translate_settings_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/floating_translate_settings_button" />
+                style="@style/Widget.MangaTranslator.SettingsRow"
+                android:text="@string/floating_translate_settings_button"
+                app:icon="@drawable/ic_settings_overlay" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/bubble_font_settings_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/bubble_font_settings_button" />
+                style="@style/Widget.MangaTranslator.SettingsRow"
+                android:text="@string/bubble_font_settings_button"
+                app:icon="@drawable/ic_settings_font" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/normal_bubble_render_settings_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/normal_bubble_render_settings_button" />
+                style="@style/Widget.MangaTranslator.SettingsRow"
+                android:text="@string/normal_bubble_render_settings_button"
+                app:icon="@drawable/ic_settings_bubble" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/floating_bubble_render_settings_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/floating_bubble_render_settings_button" />
+                style="@style/Widget.MangaTranslator.SettingsRow"
+                android:text="@string/floating_bubble_render_settings_button"
+                app:icon="@drawable/ic_settings_floating_bubble" />
         </LinearLayout>
 
         <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:background="@drawable/bg_surface_card"
-            android:clipChildren="false"
-            android:clipToPadding="false"
-            android:orientation="vertical"
-            android:padding="18dp">
+            style="@style/Widget.MangaTranslator.SettingsGroup"
+            android:layout_marginTop="12dp">
 
             <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/settings_group_experience"
-                style="@style/Widget.MangaTranslator.SectionTab" />
+                style="@style/Widget.MangaTranslator.SettingsHeading"
+                android:text="@string/settings_group_experience_title" />
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="@string/settings_group_experience_title"
-                android:textAppearance="@style/Widget.MangaTranslator.CardTitle" />
-
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/theme_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/theme_setting_button" />
+                style="@style/Widget.MangaTranslator.SettingsRow"
+                android:text="@string/theme_setting_button"
+                app:icon="@drawable/ic_settings_palette" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/language_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/language_setting_button" />
+                style="@style/Widget.MangaTranslator.SettingsRow"
+                android:text="@string/language_setting_button"
+                app:icon="@drawable/ic_settings_globe" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/reading_display_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/reading_display_button" />
+                style="@style/Widget.MangaTranslator.SettingsRow"
+                android:text="@string/reading_display_button"
+                app:icon="@drawable/ic_settings_display" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/reading_page_animation_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/reading_page_animation_button" />
+                style="@style/Widget.MangaTranslator.SettingsRow"
+                android:text="@string/reading_page_animation_button"
+                app:icon="@drawable/ic_settings_animation" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/link_source_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/link_source_button" />
+                style="@style/Widget.MangaTranslator.SettingsRow"
+                android:text="@string/link_source_button"
+                app:icon="@drawable/ic_settings_link" />
         </LinearLayout>
 
         <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:background="@drawable/bg_surface_card"
-            android:clipChildren="false"
-            android:clipToPadding="false"
-            android:orientation="vertical"
-            android:padding="18dp">
+            style="@style/Widget.MangaTranslator.SettingsGroup"
+            android:layout_marginTop="12dp">
 
             <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/settings_group_support"
-                style="@style/Widget.MangaTranslator.SectionTab" />
+                style="@style/Widget.MangaTranslator.SettingsHeading"
+                android:text="@string/settings_group_support_title" />
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="@string/settings_group_support_title"
-                android:textAppearance="@style/Widget.MangaTranslator.CardTitle" />
-
-            <androidx.appcompat.widget.SwitchCompat
+            <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/model_io_logging_switch"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
+                android:drawableStart="@drawable/ic_settings_logging"
+                android:drawablePadding="16dp"
+                android:drawableTint="?attr/mutedTextColor"
+                android:gravity="center_vertical|start"
+                android:minHeight="56dp"
+                android:paddingStart="16dp"
+                android:paddingTop="12dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="12dp"
+                android:text="@string/model_io_logging"
+                android:textAppearance="@style/TextAppearance.Material3.BodyLarge"
                 android:textColor="?attr/dialogTextColor"
-                android:text="@string/model_io_logging" />
+                app:switchPadding="12dp" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/export_backup_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/backup_export_button" />
+                style="@style/Widget.MangaTranslator.SettingsRow"
+                android:text="@string/backup_export_button"
+                app:icon="@drawable/ic_settings_export" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/import_backup_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/backup_import_button" />
+                style="@style/Widget.MangaTranslator.SettingsRow"
+                android:text="@string/backup_import_button"
+                app:icon="@drawable/ic_settings_import" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/about_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/about_button" />
+                style="@style/Widget.MangaTranslator.SettingsRow"
+                android:text="@string/about_button"
+                app:icon="@drawable/ic_settings_about" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/view_logs_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/view_logs" />
+                style="@style/Widget.MangaTranslator.SettingsRow"
+                android:text="@string/view_logs"
+                app:icon="@drawable/ic_settings_logs" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/open_logs_folder_button"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="2dp"
-                android:text="@string/share_logs" />
+                style="@style/Widget.MangaTranslator.SettingsRow"
+                android:text="@string/share_logs"
+                app:icon="@drawable/ic_settings_share" />
         </LinearLayout>
     </LinearLayout>
 </com.manga.translate.platform.SafeNestedScrollView>

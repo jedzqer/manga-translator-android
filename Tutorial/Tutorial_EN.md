@@ -16,7 +16,7 @@ Choose an option in the library. Check that filenames such as `1.jpg` and `2.jpg
 | --- | --- |
 | Individual images | Tap **+** at the bottom right to create a folder, then add the images. |
 | Existing folder | Tap **Import Manga Folder**. A folder of images becomes one book. A folder of chapter folders becomes a collection. |
-| Archives or PDFs | Tap **Import CBZ/ZIP/PDF**. Select one or more files. The app shows progress and continues to the next file if an import fails. |
+| Archives or PDFs | Tap **Import archive or PDF**. Select one or more files. The app shows progress and continues to the next file if an import fails. |
 
 ### 2. Configure an API
 
@@ -138,9 +138,15 @@ Adjust **Floating Bubble Settings → Floating bubble text fill** separately fro
 - After Android stops the app, restart translation manually. Saved translations and valid OCR results let the app skip completed work.
 - Export CBZ, PDF or image files to `Documents/manga-translate` by default. Clearing app cache removes floating translations and preserves saved library translations.
 
-**Before uninstalling or switching devices**, use **Export Manga and Settings** in Settings. Restore with **Import Manga and Settings**. Select the library with translations and reading progress, settings with providers, API keys and fonts, or both. Keep backups containing keys private.
+V4 installs alongside the old app with separate data. Export a backup in the old app’s settings and import it in V4. To transfer API keys, include settings and select the plain-text API key option.
 
-The library lives in `Android/data/com.manga.translate.v3/files/manga_library/`. Page `*.json` files contain translations. The `*.ocr.json` files hold reusable OCR results. The glossary lives in `glossary.json` and the synopsis in `synopsis.json` or `synopsis_<target language>.json`.
+**Before uninstalling or switching devices**, use **Export Manga and Settings** in Settings. Restore with **Import Manga and Settings**. You can include the library with translations and reading progress, settings with providers and fonts, or both. **Copying the manga folder alone leaves out new translations and edits.**
+
+- Version 4.0 exports v4 ZIP backups and still imports v2 and v3 backups. Older app versions cannot import v4 backups.
+- Settings backups omit API keys by default. On restore, a local key is reused only if the provider, protocol and full endpoint match. Reenter your keys on a new device.
+- If you include API keys, anyone with the ZIP can read them in plain text. Import only backups you trust. Older backups and backups containing keys can replace local credentials.
+
+The images live in `Android/data/com.manga.translate.v4/files/manga_library/`. The `.ocr/<full image name>.ocr.json` files hold reusable OCR results. The glossary lives in `glossary.json` and the synopsis in `synopsis.json` or `synopsis_<target language>.json`.
 
 ## Advanced: Requests and Prompts
 

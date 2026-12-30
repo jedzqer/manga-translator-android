@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fx_original">Показать оригинал</string>
+    <string name="fx_translation">Показать перевод</string>
+    <string name="fx_history">Переводы за сеанс</string>
+    <string name="fx_empty">За этот сеанс переводов нет</string>
+    <string name="fx_clear">Очистить историю</string>
+    <string name="fx_auto">Перевод после остановки</string>
+    <string name="fx_stop">Остановить автоперевод</string>
+    <string name="fx_warning">Проверьте выделенную область. Наблюдение продолжится при смене приложения. После остановки экрана текст или изображения могут отправляться провайдеру. Возможны расходы и повышенный расход заряда. Для остановки используйте меню, очистите слой перевода или заблокируйте экран.</string>
+    <string name="fx_language">Язык оригинала</string>
+    <string name="fx_no_frame">Нет нового кадра. Откройте приложение, экран которого вы показываете, и повторите попытку.</string>
+</resources>

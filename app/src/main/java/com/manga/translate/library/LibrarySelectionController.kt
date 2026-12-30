@@ -8,15 +8,12 @@ import com.manga.translate.databinding.FragmentLibraryBinding
 import com.manga.translate.platform.AppLogger
 import com.manga.translate.storage.OcrStore
 import com.manga.translate.storage.TranslationStore
-import com.manga.translate.model.FolderStatus
 import java.io.File
 
 internal class LibrarySelectionController(
     private val imageAdapter: FolderImageAdapter,
     private val translationStore: TranslationStore,
     private val ocrStore: OcrStore,
-    private val repository: LibraryRepository,
-    private val preferencesGateway: LibraryPreferencesGateway,
     private val ui: LibraryUiCallbacks,
     private val dialogs: LibraryDialogs,
     private val bindingProvider: () -> FragmentLibraryBinding?,
@@ -63,7 +60,7 @@ internal class LibrarySelectionController(
         bindingProvider()?.let { binding ->
             val canAct = binding.folderSelectAll.isEnabled && count > 0
             binding.folderRetranslateSelected.isEnabled = canAct
-            binding.folderDeleteSelected.isEnabled = canAct
+            binding.folderDeleteSelected.isEnabled = canAct && !LibraryUiBridge.taskState.value.running
         }
     }
 
@@ -90,24 +87,16 @@ internal class LibrarySelectionController(
             for (file in selected) {
                 if (!deleteImageAndSidecars(
                         imageFile = file,
-                        translationFile = translationStore.translationFileFor(file),
+                        translations = translationStore,
                         ocrFile = ocrStore.ocrFileFor(file)
                     )
                 ) {
                     failedFiles += file
                     AppLogger.log(
                         "Library",
-                        "Failed to delete ${file.name}; translation and OCR sidecars were retained"
+                        "Failed to delete ${file.name}; translation and OCR data were retained"
                     )
                 }
-            }
-            if (failedFiles.size < selected.size) {
-                // Any successful deletion changes the chapter count, which also feeds the
-                // parent collection's aggregated card, so both caches must be invalidated.
-                preferencesGateway.invalidateCachedFolderStats(folder)
-                folder.parentFile
-                    ?.takeIf(repository::isCollectionFolder)
-                    ?.let(preferencesGateway::invalidateCachedFolderStats)
             }
             if (failedFiles.isNotEmpty()) {
                 AppLogger.log(
@@ -119,7 +108,6 @@ internal class LibrarySelectionController(
                 Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             } else {
                 AppLogger.log("Library", "Deleted ${selected.size} images from ${folder.name}")
-                preferencesGateway.setCachedFolderStatus(folder, FolderStatus.UNTRANSLATED)
                 exitSelectionMode()
             }
             ui.refreshImages(folder)
@@ -142,11 +130,13 @@ internal class LibrarySelectionController(
 
 internal fun deleteImageAndSidecars(
     imageFile: File,
-    translationFile: File,
+    translations: TranslationStore,
     ocrFile: File
-): Boolean {
-    if (!imageFile.delete()) return false
-    translationFile.delete()
+): Boolean = try {
+    translations.delete(imageFile, deleteImage = true)
     ocrFile.delete()
-    return true
+    true
+} catch (error: Exception) {
+    AppLogger.error("Library", "Could not delete page: " + error.javaClass.simpleName)
+    false
 }

@@ -1,0 +1,13 @@
+<resources>
+    <string name="text_fallback_settings">Library fallback models</string>
+    <string name="fallback_text">Text translation</string>
+    <string name="fallback_vl">VL page translation</string>
+    <string name="fallback_ocr">API OCR and supplemental OCR</string>
+    <string name="fallback_destinations">%1$s image destinations including fallbacks, in order — %2$s. Additional charges may apply.</string>
+    <string name="fallback_image_note">Off by default. Only vision models are listed. On temporary errors, remaining attempts send images and prompts to providers in selection order. VL may also send a glossary. Confirm destinations at launch. Extra charges may apply. Clear all selections to disable.</string>
+    <string name="fallback_attempt">Trying fallback model %1$s</string>
+    <string name="fallback_privacy">Off by default. After confirmation, temporary failures in library text translation can send source text, prompts, glossary and synopsis to providers in selection order. Charges may apply. Images and floating content are excluded. Each attempt uses an existing retry. Clear all selections to disable.</string>
+    <string name="fallback_empty">Configure a primary model and another available model first.</string>
+    <string name="fallback_last">Last fallback tried this session · %1$s</string>
+    <string name="fallback_masked">VL · bubbles and text regions only</string>
+</resources>

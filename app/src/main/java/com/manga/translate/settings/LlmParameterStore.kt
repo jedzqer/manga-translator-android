@@ -26,7 +26,7 @@ internal class LlmParameterStore(
             topK = storage.readIntOptional(SettingsStore.KEY_LLM_TOP_K),
             maxOutputTokens = storage.readIntOptional(SettingsStore.KEY_LLM_MAX_OUTPUT_TOKENS),
             enableThinking = storage.prefs.all[SettingsStore.KEY_LLM_ENABLE_THINKING] as? Boolean,
-            thinkingLength = loadThinkingLength(),
+            thinkingLength = ThinkingLength.fromPref(storage.prefs.getString(SettingsStore.KEY_LLM_THINKING_LENGTH, null)),
             frequencyPenalty = storage.readDoubleOptional(SettingsStore.KEY_LLM_FREQUENCY_PENALTY),
             presencePenalty = storage.readDoubleOptional(SettingsStore.KEY_LLM_PRESENCE_PENALTY)
         )
@@ -41,7 +41,6 @@ internal class LlmParameterStore(
                 SettingsStore.KEY_LLM_MAX_OUTPUT_TOKENS,
                 SettingsStore.KEY_LLM_ENABLE_THINKING,
                 SettingsStore.KEY_LLM_THINKING_LENGTH,
-                SettingsStore.KEY_LLM_THINKING_BUDGET,
                 SettingsStore.KEY_LLM_FREQUENCY_PENALTY,
                 SettingsStore.KEY_LLM_PRESENCE_PENALTY
             )
@@ -51,7 +50,6 @@ internal class LlmParameterStore(
                 .putOptionalNumber(SettingsStore.KEY_LLM_TOP_K, settings.topK)
                 .putOptionalNumber(SettingsStore.KEY_LLM_MAX_OUTPUT_TOKENS, settings.maxOutputTokens)
                 .putString(SettingsStore.KEY_LLM_THINKING_LENGTH, settings.thinkingLength.prefValue)
-                .remove(SettingsStore.KEY_LLM_THINKING_BUDGET)
                 .putOptionalNumber(
                     SettingsStore.KEY_LLM_FREQUENCY_PENALTY,
                     settings.frequencyPenalty
@@ -64,15 +62,5 @@ internal class LlmParameterStore(
             if (enableThinking == null) remove(SettingsStore.KEY_LLM_ENABLE_THINKING)
             else putBoolean(SettingsStore.KEY_LLM_ENABLE_THINKING, enableThinking)
         }
-    }
-
-    private fun loadThinkingLength(): ThinkingLength {
-        val stored = storage.prefs.getString(SettingsStore.KEY_LLM_THINKING_LENGTH, null)
-        if (!stored.isNullOrBlank()) {
-            return ThinkingLength.fromPref(stored)
-        }
-        return ThinkingLength.fromLegacyBudget(
-            storage.readIntOptional(SettingsStore.KEY_LLM_THINKING_BUDGET)
-        )
     }
 }

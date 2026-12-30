@@ -1,0 +1,17 @@
+<resources>
+    <string name="setup_guide">Guia de configuração</string>
+    <string name="setup_skip">Pular</string>
+    <string name="setup_done">Concluir</string>
+    <string name="setup_send">Enviar teste</string>
+    <string name="setup_charge">Enviar uma solicitação a %1$s (%2$s)? Pode haver cobrança. A tradução envia Hello! com instruções, estilo e parâmetros personalizados atuais, sem imagens ou traduções salvas.</string>
+    <string name="setup_save_test">Salvar e testar tradução curta</string>
+    <string name="setup_save_roles">Salvar os modelos selecionados e os parâmetros antes de configurar os modelos de reserva?</string>
+    <string name="setup_short">Testar tradução curta</string>
+    <string name="setup_elapsed">%1$s · %2$d ms</string>
+    <string name="setup_ok">Tradução curta com formato de resposta válido</string>
+    <string name="setup_bad">Falha no teste. Verifique o modelo e o formato da resposta.</string>
+    <string name="setup_busy">Testando conexão…</string>
+    <string name="setup_welcome">Escolha o idioma, o destino da tradução e o modelo de IA. Os testes de conexão exigem confirmação.</string>
+    <string name="setup_reenter">O endereço mudou. Insira a chave novamente.</string>
+    <string name="setup_unavailable">Não foi possível salvar a chave com segurança. As configurações anteriores foram mantidas. Tente novamente mais tarde.</string>
+</resources>

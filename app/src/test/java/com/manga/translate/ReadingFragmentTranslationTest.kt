@@ -16,6 +16,7 @@ import com.manga.translate.reader.ReadingFragment
 import com.manga.translate.library.LibraryStateHostActivity
 import com.manga.translate.storage.TranslationStore
 import kotlinx.coroutines.sync.Mutex
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import java.io.File
@@ -111,12 +112,8 @@ class ReadingFragmentTranslationTest {
                 BubbleTranslation.pending(1, RectF(10f, 10f, 80f, 80f), "hello", BubbleSource.MANUAL)
             ))
             setField(fragment, "currentTranslation", pending)
-            val lock = Mutex(locked = true)
-            @Suppress("UNCHECKED_CAST")
-            val locks = TranslationStore::class.java.getDeclaredField("writeLocks").apply {
-                isAccessible = true
-            }.get(store) as java.util.concurrent.ConcurrentHashMap<String, Mutex>
-            locks[store.translationFileFor(image).absolutePath] = lock
+            val database = store.database
+            database.beginTransactionNonExclusive()
             try {
                 invoke(fragment, "toggleEditMode")
                 shadowOf(Looper.getMainLooper()).idle()
@@ -128,14 +125,14 @@ class ReadingFragmentTranslationTest {
                     BubbleTranslation.pending(2, RectF(1f, 1f, 5f, 5f), "new", BubbleSource.MANUAL)))
                 invoke(fragment, "toggleEditMode")
             } finally {
-                lock.unlock()
+                database.endTransaction()
             }
             awaitMain { !(getField(fragment, "isEditMode") as Boolean) }
             assertEquals(listOf(1, 2), store.load(image)!!.bubbles.map { it.id })
             val translated = pending.bubbles.single().withTranslationResult("补译")
             store.mergePending(image, mapOf(1 to translated))
             awaitMain { (getField(fragment, "finishEditJob") as? kotlinx.coroutines.Job)?.isActive != true }
-            assertEquals("补译", TranslationStore().load(image)!!.bubbles.first().translatedText)
+            assertEquals("补译", store.load(image)!!.bubbles.first().translatedText)
         }
     }
 
@@ -146,14 +143,21 @@ class ReadingFragmentTranslationTest {
                 BubbleTranslation.pending(1, RectF(10f, 10f, 80f, 80f), "hello", BubbleSource.MANUAL)
             ))
             setField(fragment, "currentTranslation", result)
-            val destination = store.translationFileFor(image)
-            destination.mkdirs()
-            File(destination, "blocker").writeText("force write failure")
-            invoke(fragment, "toggleEditMode")
-            awaitMain { (getField(fragment, "finishEditJob") as? kotlinx.coroutines.Job)?.isActive != true }
-            assertTrue(getField(fragment, "isEditMode") as Boolean)
-            assertEquals(result.bubbles, (getField(fragment, "currentTranslation") as TranslationResult).bubbles)
-            assertNull(getField(fragment, "emptyBubbleJob"))
+            val database = store.database
+            database.execSQL("""
+                CREATE TRIGGER fail_edit BEFORE INSERT ON pages
+                BEGIN SELECT RAISE(ABORT, 'injected save failure'); END
+            """.trimIndent())
+            try {
+                invoke(fragment, "toggleEditMode")
+                awaitMain { (getField(fragment, "finishEditJob") as? kotlinx.coroutines.Job)?.isActive != true }
+                assertTrue(getField(fragment, "isEditMode") as Boolean)
+                assertEquals(result.bubbles, (getField(fragment, "currentTranslation") as TranslationResult).bubbles)
+                assertNull(getField(fragment, "emptyBubbleJob"))
+                assertFalse(store.contains(image))
+            } finally {
+                database.execSQL("DROP TRIGGER fail_edit")
+            }
         }
     }
 
@@ -197,14 +201,13 @@ class ReadingFragmentTranslationTest {
         val image = temporaryFolder.newFile("page.jpg")
         val result = manualResult(image)
         app.appContainer.translationStore.save(image, result)
-        val jsonFile = app.appContainer.translationStore.translationFileFor(image)
-        val savedJson = jsonFile.readText()
+        val saved = app.appContainer.translationStore.savedPageSnapshot(image)
         fragment.onDetach()
         val executor = Executors.newFixedThreadPool(8)
         try {
             val results = executor.invokeAll(List(32) { Callable { load(fragment, image) } })
             results.forEach { assertEquals(result.bubbles, it.get(10, TimeUnit.SECONDS)?.bubbles) }
-            assertEquals(savedJson, jsonFile.readText())
+            assertEquals(saved, app.appContainer.translationStore.savedPageSnapshot(image))
         } finally {
             executor.shutdownNow()
         }

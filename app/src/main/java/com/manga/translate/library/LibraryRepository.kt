@@ -1,9 +1,12 @@
 package com.manga.translate.library
 
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.manga.translate.R
+import com.manga.translate.di.appContainer
+import com.manga.translate.storage.LibraryPaths
 import com.manga.translate.platform.AppLogger
 import com.manga.translate.platform.AvifBitmapDecoder
 import com.manga.translate.platform.DeviceResourcePolicy
@@ -27,17 +30,18 @@ import net.lingala.zip4j.model.FileHeader
 import kotlinx.coroutines.CancellationException
 
 class LibraryRepository(private val context: Context) {
-    private val rootDir: File = File(
-        context.getExternalFilesDir(null) ?: context.filesDir,
-        "manga_library"
-    )
+    private val rootDir = LibraryPaths(context).root
+    // Same volume for atomic renames, outside any restorable path.
+    private val stagingRoot = File(rootDir.parentFile, ".manga-imports")
+    private val translations get() = context.appContainer.translationStore
 
     init {
         if (!rootDir.exists()) {
             rootDir.mkdirs()
         }
-        rootDir.listFiles { file ->
-            file.isDirectory && file.name.startsWith(STAGING_DIRECTORY_PREFIX)
+        stagingRoot.listFiles { file ->
+            val id = file.name.removePrefix(STAGING_DIRECTORY_PREFIX)
+            file.isDirectory && id != file.name && runCatching { UUID.fromString(id).toString() }.getOrNull() == id
         }?.forEach(File::deleteRecursively)
     }
 
@@ -46,7 +50,7 @@ class LibraryRepository(private val context: Context) {
         ascending: Boolean = false
     ): List<File> {
         val folders = rootDir.listFiles { file ->
-            file.isDirectory && !file.name.startsWith(STAGING_DIRECTORY_PREFIX)
+            file.isDirectory
         }?.toList().orEmpty()
         return sortFolders(folders, sortField, ascending)
     }
@@ -69,9 +73,9 @@ class LibraryRepository(private val context: Context) {
     }
 
     fun listChildFolders(folder: File): List<File> {
-        val folders = folder.listFiles { file -> file.isDirectory && !file.name.startsWith(".") }
-            ?.toList()
-            .orEmpty()
+        val folders = folder.listFiles { file ->
+            file.isDirectory && (!file.name.startsWith(".") || file.name.startsWith(STAGING_DIRECTORY_PREFIX))
+        }?.toList().orEmpty()
         return folders.sortedBy { it.name.lowercase(Locale.getDefault()) }
     }
 
@@ -115,7 +119,7 @@ class LibraryRepository(private val context: Context) {
         } else {
             File(rootDir, targetName).takeUnless(File::exists)
         } ?: return null
-        val staging = createStagingDirectory(rootDir) ?: return null
+        val staging = createStagingDirectory(stagingRoot) ?: return null
         if (collection && runCatching { collectionMarkerFile(staging).writeText("1") }.isFailure) {
             staging.deleteRecursively()
             return null
@@ -125,7 +129,7 @@ class LibraryRepository(private val context: Context) {
 
     fun beginChildChapterImport(parent: File): StagedChildChapterImport? {
         val destinationCollection = canonicalTopLevelCollection(parent) ?: return null
-        val staging = createStagingDirectory(rootDir) ?: return null
+        val staging = createStagingDirectory(stagingRoot) ?: return null
         if (runCatching { collectionMarkerFile(staging).writeText("1") }.isFailure) {
             staging.deleteRecursively()
             return null
@@ -151,6 +155,88 @@ class LibraryRepository(private val context: Context) {
     fun countImages(folder: File): Int = folder.listFiles { file ->
         isImageFile(file.name) && file.isFile
     }?.size ?: 0
+
+    /** Reuse the list already needed for reading mode detection after a staged import. */
+    internal suspend fun indexImportedImages(folder: File): List<File> {
+        val modified = folder.lastModified()
+        val images = listImages(folder)
+        if (images.isEmpty()) return images
+        try {
+            translations.shelf.rebuild(folder, modified, images.map { it.name })
+        } catch (error: SQLiteException) {
+            AppLogger.log("Library", "Shelf index deferred after import", error)
+        }
+        return images
+    }
+
+    internal suspend fun imageNames(folder: File): List<String>? {
+        val context = currentCoroutineContext()
+        return folder.list()?.filter { name ->
+            context.ensureActive()
+            isImageFile(name) && File(folder, name).isFile
+        }
+    }
+
+    /** Keep transient grants only for the copy. No destination becomes visible before selection. */
+    internal suspend fun receiveSharedImages(
+        uris: List<Uri>,
+        newFolderName: String,
+        select: suspend (Int, List<File>) -> File?
+    ): Pair<File, Int> {
+        require(uris.size in 1..SharedImages.MAX_COUNT)
+        val stage = requireNotNull(beginFolderImport(newFolderName, uniqueTarget = true))
+        val added = mutableListOf<File>()
+        try {
+            val unique = linkedMapOf<String, File>()
+            var remaining = SharedImages.MAX_BATCH
+            for (uri in uris.distinct()) {
+                require(uri.scheme == "content" && uri.authority != context.packageName + ".fileprovider")
+                currentCoroutineContext().ensureActive()
+                val temp = File(stage.folder, ".pending")
+                requireNotNull(context.contentResolver.openInputStream(uri)).use { source ->
+                    temp.outputStream().use { output ->
+                        copyInput(source, output, minOf(remaining, SharedImages.MAX_IMAGE), stage.folder)
+                    }
+                }
+                remaining -= temp.length()
+                val key = SharedImages.fingerprint(temp)
+                if (key in unique) continue
+                val extension = SharedImages.extension(temp)
+                val name = (unique.size + 1).toString().padStart(3, '0') + "." + extension
+                val target = File(stage.folder, name)
+                check(temp.renameTo(target))
+                unique[key] = target
+            }
+            val temp = File(stage.folder, ".pending")
+            check(!temp.exists() || temp.delete())
+            val folders = listFolders().flatMap { if (isCollectionFolder(it)) listChildFolders(it) else listOf(it) }
+            val requested = select(unique.size, folders)
+            currentCoroutineContext().ensureActive()
+            if (requested == null) return requireNotNull(stage.commit()) to unique.size
+            require(requested in folders)
+            val destination = requireNotNull(canonicalImageFolder(requested))
+            val lengths = unique.values.mapTo(mutableSetOf()) { it.length() }
+            val existing = listImages(destination)
+            for (file in existing) {
+                if (file.length() in lengths) unique.remove(SharedImages.fingerprint(file))
+            }
+            val prefix = "shared_" + System.currentTimeMillis() + "_"
+            for (image in unique.values) {
+                currentCoroutineContext().ensureActive()
+                val target = requireNotNull(resolveUniqueFile(destination, prefix + image.name))
+                check(target.createNewFile())
+                added += target
+                check(image.renameTo(target))
+            }
+            if (added.isNotEmpty()) invalidateShelf(requested)
+            return requested to added.size
+        } catch (failure: Throwable) {
+            added.forEach { it.delete() }
+            throw failure
+        } finally {
+            stage.discard()
+        }
+    }
 
     suspend fun addImages(
         folder: File,
@@ -190,7 +276,19 @@ class LibraryRepository(private val context: Context) {
                 AppLogger.log("LibraryRepo", "Failed to copy $fileName", e)
             }
         }
+        if (added.isNotEmpty() && folder.startsWith(rootDir)) {
+            invalidateShelf(folder)
+        }
         return added
+    }
+
+    private fun invalidateShelf(folder: File) {
+        try {
+            translations.shelf.invalidate(folder)
+        } catch (error: SQLiteException) {
+            // A completed file import remains valid. The directory timestamp also detects changes.
+            AppLogger.log("Library", "Could not invalidate shelf index", error)
+        }
     }
 
     internal suspend fun importCbz(
@@ -199,14 +297,14 @@ class LibraryRepository(private val context: Context) {
         riskAlreadyAccepted: Boolean = false,
         confirmMemoryRisk: suspend (ResourceAssessment) -> Boolean = { false }
     ): CbzImportResult? {
-        val archiveName = queryDisplayName(uri) ?: "cbz_import_${System.currentTimeMillis()}.cbz"
+        val archiveName = queryDisplayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast('\\') ?: "cbz_import_${System.currentTimeMillis()}.cbz"
         val folderName = archiveName.substringBeforeLast('.', archiveName).trim().ifEmpty { "cbz_import" }
         val stagedImport = beginFolderImport(folderName, uniqueTarget = true) ?: return null
         val folder = stagedImport.folder
 
         val archiveExt = archiveName.substringAfterLast('.', "").lowercase(Locale.US)
-        val tempSuffix = if (archiveExt == "zip") ".zip" else ".cbz"
-        val tempFile = File(context.cacheDir, "temp_cbz_${System.currentTimeMillis()}$tempSuffix")
+        val nativeArchive = archiveExt in ComicArchive.extensions
+        val tempFile = File(context.cacheDir, "temp_cbz_${UUID.randomUUID()}.tmp")
         var importedCount = 0
         var committed = false
         val riskGate = ImportRiskGate(
@@ -222,7 +320,7 @@ class LibraryRepository(private val context: Context) {
                     copyInput(
                         input = input,
                         output = output,
-                        maxBytes = Long.MAX_VALUE,
+                        maxBytes = if (nativeArchive) ComicArchive.MAX_BYTES else Long.MAX_VALUE,
                         spaceDirectory = context.cacheDir
                     )
                 }
@@ -237,7 +335,22 @@ class LibraryRepository(private val context: Context) {
             
             AppLogger.log("LibraryRepo", "Archive copied to temp file: ${tempFile.length()} bytes")
 
-            ZipFile(tempFile).use { zipFile ->
+            if (nativeArchive) {
+                ComicArchive.read(tempFile, MAX_ARCHIVE_ENTRY_COUNT, MAX_ARCHIVE_COMPRESSION_RATIO) { path, size, total, input ->
+                    if (!riskGate.allow(total)) throw ImportCancelledByUserException()
+                    val name = extractImportImageName(path) ?: return@read
+                    requireNotNull(importImage(
+                        destinationFolder = folder,
+                        sourceName = name,
+                        isAvif = ImageFileSupport.isAvifFile(name),
+                        openInput = { input },
+                        maxInputBytes = size,
+                        onAvifConversionStarted = onAvifConversionStarted,
+                        riskGate = riskGate
+                    ))
+                    importedCount++
+                }
+            } else ZipFile(tempFile).use { zipFile ->
                 val headers = zipFile.fileHeaders.orEmpty()
                 AppLogger.log("LibraryRepo", "Archive total entries: ${headers.size}")
                 val archiveStats = validateArchive(headers)
@@ -294,7 +407,7 @@ class LibraryRepository(private val context: Context) {
                     importedCount = 0,
                     errorMessageRes = e.messageRes
                 )
-                is ZipException -> CbzImportResult(
+                is IllegalArgumentException, is me.zhanghai.android.libarchive.ArchiveException, is ZipException -> CbzImportResult(
                     folder = null,
                     importedCount = 0,
                     errorMessageRes = R.string.cbz_import_invalid_archive
@@ -380,7 +493,7 @@ class LibraryRepository(private val context: Context) {
 
     fun deleteFolder(folder: File): Boolean {
         val libraryFolder = canonicalLibraryFolder(folder) ?: return false
-        return libraryFolder.deleteRecursively()
+        return changeTree(libraryFolder, null)
     }
 
     fun renameFolder(folder: File, newName: String): File? {
@@ -391,7 +504,7 @@ class LibraryRepository(private val context: Context) {
         val target = File(parent, trimmed)
         if (target.exists()) return null
         val canonicalTarget = canonicalDirectChild(target, parent) ?: return null
-        return if (libraryFolder.renameTo(canonicalTarget)) canonicalTarget else null
+        return canonicalTarget.takeIf { changeTree(libraryFolder, it) }
     }
 
     fun moveFolderToCollection(
@@ -409,7 +522,21 @@ class LibraryRepository(private val context: Context) {
             File(collectionFolder, sourceFolder.name).takeUnless(File::exists)
         } ?: return null
         val canonicalTarget = canonicalDirectChild(target, collectionFolder) ?: return null
-        return if (sourceFolder.renameTo(canonicalTarget)) canonicalTarget else null
+        return canonicalTarget.takeIf { changeTree(sourceFolder, it) }
+    }
+
+    private fun changeTree(from: File, to: File?): Boolean {
+        var moved = false
+        return try {
+            translations.changeTree(from, to) {
+                if (to == null) from.deleteRecursively()
+                else !to.exists() && from.renameTo(to).also { moved = it }
+            }
+        } catch (error: Exception) {
+            if (moved && !from.exists()) to?.renameTo(from)
+            AppLogger.error("Library", "Could not update folder: " + error.javaClass.simpleName)
+            false
+        }
     }
 
     fun resolveSettingsFolder(folder: File): File {
@@ -539,7 +666,7 @@ class LibraryRepository(private val context: Context) {
 
     private fun canonicalTopLevelFolder(folder: File): File? {
         val canonicalFolder = canonicalLibraryFolder(folder) ?: return null
-        return canonicalFolder.takeIf { canonicalParent(it) == canonicalRootDir() }
+        return canonicalFolder.takeIf { isTopLevelParent(canonicalParent(it)) }
     }
 
     private fun canonicalLibraryFolder(folder: File): File? {
@@ -549,8 +676,8 @@ class LibraryRepository(private val context: Context) {
 
         val parent = canonicalParent(canonicalFolder) ?: return null
         return when {
-            parent == canonicalRootDir() -> canonicalFolder
-            canonicalParent(parent) == canonicalRootDir() && isCollectionFolder(parent) -> canonicalFolder
+            isTopLevelParent(parent) -> canonicalFolder
+            isTopLevelParent(canonicalParent(parent)) && isCollectionFolder(parent) -> canonicalFolder
             else -> null
         }
     }
@@ -563,15 +690,15 @@ class LibraryRepository(private val context: Context) {
         }
     }
 
-    private fun canonicalRootDir(): File = rootDir.canonicalFile
+    private fun isTopLevelParent(parent: File?): Boolean =
+        parent == rootDir.canonicalFile || parent == stagingRoot.canonicalFile
 
     private fun canonicalParent(file: File): File? = file.parentFile?.let(::canonicalFile)
 
     private fun canonicalFile(file: File): File? = runCatching { file.canonicalFile }.getOrNull()
 
     private fun isInsideRoot(file: File): Boolean {
-        val rootPath = canonicalRootDir().path
-        return file.path.startsWith("$rootPath${File.separator}")
+        return file.startsWith(rootDir.canonicalFile) || file.startsWith(stagingRoot.canonicalFile)
     }
 
     private suspend fun copyInput(

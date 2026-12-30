@@ -1,10 +1,14 @@
 package com.manga.translate.library
 
+import android.database.sqlite.SQLiteException
 import com.manga.translate.model.FolderItem
 import com.manga.translate.model.FolderStatus
 import com.manga.translate.model.ImageItem
+import com.manga.translate.platform.AppLogger
+import com.manga.translate.storage.ShelfStats
 import com.manga.translate.storage.TranslationStore
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -26,116 +30,91 @@ internal class LibraryPageLoader(
 ) {
     suspend fun loadContent(folder: File): FolderContent {
         if (repository.isCollectionFolder(folder)) {
-            // Opening a collection must not inspect every chapter's translation files.
+            // Opening a collection must not load every chapter's pages.
             return FolderContent.Chapters(buildFolderPreviewItems(repository.listChildFolders(folder)))
         }
-        val cached = translationStore.displayStatusCache.load(folder)
         val items = repository.listImages(folder).map { image ->
-            val entry = cached[image.name]
-            ImageItem(image, entry?.translated ?: false, statusLoaded = entry != null)
+            ImageItem(image, translated = false, statusLoaded = false)
         }
-        preferencesGateway.setCachedFolderStats(folder, items.size)
         return FolderContent.Images(items)
     }
 
     suspend fun refreshContent(folder: File, content: FolderContent, publish: suspend (FolderContent) -> Unit) {
         when (content) {
             is FolderContent.Chapters -> {
-                val items = content.items.map { item ->
-                    currentCoroutineContext().ensureActive()
-                    if (item.statsLoaded) item else loadAndCacheFolderStats(item)
-                }
-                preferencesGateway.setCachedFolderStats(folder, items.sumOf { it.imageCount }, items.size)
-                if (items.all { it.statusLoaded }) {
-                    preferencesGateway.setCachedFolderStatus(folder, resolveFolderStatus(items.map { it.status }))
-                }
+                val items = refreshShelf(content.items)
                 if (items != content.items) publish(FolderContent.Chapters(items))
             }
             is FolderContent.Images -> {
-                val cached = translationStore.displayStatusCache.load(folder)
-                val entries = mutableMapOf<String, com.manga.translate.storage.LibraryStatusCache.Entry>()
-                val items = content.items.toMutableList()
-                var nextPublication = 64
-                for (index in items.indices) {
-                    currentCoroutineContext().ensureActive()
-                    val image = items[index].file
-                    val file = translationStore.translationFileFor(image)
-                    val modified = file.lastModified()
-                    val size = file.length()
-                    val entry = cached[image.name]?.takeIf { it.modified == modified && it.size == size }
-                        ?: com.manga.translate.storage.LibraryStatusCache.Entry(modified, size, isImageTranslated(image))
-                    entries[image.name] = entry
-                    items[index] = ImageItem(image, entry.translated)
-                    // Geometric checkpoints avoid copying and diffing the full list once per small batch.
-                    if (index + 1 == nextPublication && index < items.lastIndex) {
-                        publish(FolderContent.Images(items.toList()))
-                        nextPublication *= 4
-                    }
+                val summaries = try {
+                    translationStore.summaries(folder)
+                } catch (error: Exception) {
+                    if (error !is SQLiteException && error !is IOException) throw error
+                    // Keep badges pending if the chapter could not be checked.
+                    AppLogger.log("Library", "Unable to read chapter summaries", error)
+                    return
+                }
+                val items = content.items.map { page ->
+                    ImageItem(page.file, summaries[page.file.name]?.translated == true)
                 }
                 currentCoroutineContext().ensureActive()
-                translationStore.displayStatusCache.save(folder, entries)
-                preferencesGateway.setCachedFolderStatus(folder, resolveFolderStatus(items.map {
-                    if (it.translated) FolderStatus.TRANSLATED else FolderStatus.UNTRANSLATED
-                }))
-                publish(FolderContent.Images(items.toList()))
+                if (items != content.items) publish(FolderContent.Images(items))
             }
         }
     }
 
     fun buildFolderPreviewItems(folders: List<File>): List<FolderItem> {
-        val items = ArrayList<FolderItem>(folders.size)
-        for (folder in folders) {
-            val cachedStatus = preferencesGateway.getCachedFolderStatus(folder)
-            val cachedStats = preferencesGateway.getCachedFolderStats(folder)
-            items += FolderItem(
-                folder = folder,
-                imageCount = cachedStats?.imageCount ?: 0,
-                chapterCount = cachedStats?.chapterCount ?: 0,
+        val index = readIndex().orEmpty()
+        return folders.map { folder ->
+            val item = FolderItem(
+                folder = folder, imageCount = 0, chapterCount = 0,
                 isCollection = repository.isCollectionFolder(folder),
-                status = cachedStatus ?: FolderStatus.UNTRANSLATED,
-                customTags = preferencesGateway.getFolderTags(folder)
-                    .sortedWith(String.CASE_INSENSITIVE_ORDER),
-                statsLoaded = cachedStats != null,
-                statusLoaded = cachedStatus != null
+                status = FolderStatus.UNTRANSLATED,
+                customTags = preferencesGateway.getFolderTags(folder).sortedWith(String.CASE_INSENSITIVE_ORDER),
+                statsLoaded = false, statusLoaded = false
             )
-        }
-        return items
-    }
-
-    /**
-     * Unified folder stats computation: counts images and chapters, caches the result, and
-     * returns the counts. Used by all three stats-loading paths to ensure consistency.
-     */
-    private fun computeAndCacheFolderStats(folder: File, isCollection: Boolean): Pair<Int, Int> {
-        val chapters = if (isCollection) repository.listChildFolders(folder) else emptyList()
-        val imageCount = if (isCollection) {
-            chapters.sumOf { chapter -> repository.countImages(chapter) }
-        } else {
-            repository.countImages(folder)
-        }
-        preferencesGateway.setCachedFolderStats(folder, imageCount, chapters.size)
-        return imageCount to chapters.size
-    }
-
-    fun loadAndCacheFolderStats(item: FolderItem): FolderItem {
-        val (imageCount, chapterCount) = computeAndCacheFolderStats(item.folder, item.isCollection)
-        return item.copy(
-            imageCount = imageCount,
-            chapterCount = chapterCount,
-            statsLoaded = true
-        )
-    }
-
-    private fun resolveFolderStatus(statuses: List<FolderStatus>): FolderStatus {
-        return if (statuses.isNotEmpty() && statuses.all { it == FolderStatus.TRANSLATED }) {
-            FolderStatus.TRANSLATED
-        } else {
-            FolderStatus.UNTRANSLATED
+            if (item.isCollection) item else index[folder]?.takeIf { it.modified > 0 && it.modified == folder.lastModified() }
+                ?.let { item.withStats(it.images, 0, it.translated) } ?: item
         }
     }
 
-    private fun isImageTranslated(image: File): Boolean {
-        return translationStore.isTranslatedForDisplay(image)
+    private fun readIndex(): Map<File, ShelfStats>? = try {
+        translationStore.shelf.snapshot()
+    } catch (error: SQLiteException) {
+        AppLogger.log("Library", "Unable to read shelf index", error)
+        null
     }
 
+    // List chapter directories only after publishing the root folders. Never enumerate unchanged pages.
+    suspend fun refreshShelf(items: List<FolderItem>): List<FolderItem> {
+        if (items.all { it.statsLoaded }) return items
+        val index = readIndex() ?: return items
+        return items.map { item ->
+            currentCoroutineContext().ensureActive()
+            if (item.statsLoaded) return@map item
+            val chapters = if (item.isCollection) repository.listChildFolders(item.folder) else listOf(item.folder)
+            var count = 0
+            var translated = chapters.isNotEmpty()
+            for (chapter in chapters) {
+                currentCoroutineContext().ensureActive()
+                val modified = chapter.lastModified()
+                if (modified == 0L) return@map item
+                val stats = index[chapter]?.takeIf { it.modified == modified } ?: try {
+                    val names = repository.imageNames(chapter) ?: return@map item
+                    translationStore.shelf.rebuild(chapter, modified, names) ?: return@map item
+                } catch (error: SQLiteException) {
+                    AppLogger.log("Library", "Unable to index chapter", error)
+                    return@map item
+                }
+                count += stats.images
+                if (!stats.translated) translated = false
+            }
+            item.withStats(count, if (item.isCollection) chapters.size else 0, translated)
+        }
+    }
+
+    private fun FolderItem.withStats(images: Int, chapters: Int, translated: Boolean) = copy(
+        imageCount = images, chapterCount = chapters, statsLoaded = true, statusLoaded = true,
+        status = if (translated) FolderStatus.TRANSLATED else FolderStatus.UNTRANSLATED
+    )
 }

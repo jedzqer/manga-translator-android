@@ -86,6 +86,9 @@ internal class RetryHandler(private val settingsStore: SettingsStore) {
             "billing hard limit", "payment required", "insufficient balance", "insufficient credits",
             "credit balance is too low", "out of credits", "quota exhausted", "exceeded your current quota",
             "invalid_api_key", "invalid api key", "unauthorized", "forbidden", "authentication_error",
+            "content_filter", "content filter", "content_policy", "content policy", "safety",
+            "authentication", "permission_denied", "access denied", "invalid key", "invalid token", "api_key_invalid",
+            "safety_block", "prohibited_content", "moderation", "policy violation", "内容违规", "内容安全",
             "invalid parameter", "invalid_parameter", "unknown parameter", "unsupported parameter"
         )
         private val temporaryGatewayFailures = listOf(

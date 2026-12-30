@@ -1,9 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <declare-styleable name="NotebookPaperLayout">
-        <attr name="android:colorBackground" />
-        <attr name="outlineColor" />
-    </declare-styleable>
     <attr name="surfaceColor" format="color" />
     <attr name="surfaceAltColor" format="color" />
     <attr name="buttonFillColor" format="color" />
@@ -15,7 +11,5 @@
     <attr name="mutedTextColor" format="color" />
     <attr name="heroStartColor" format="color" />
     <attr name="heroEndColor" format="color" />
-    <attr name="stickerAccentColor" format="color" />
-    <attr name="cardStripeColor" format="color" />
     <attr name="heroTextColor" format="color" />
 </resources>

@@ -20,7 +20,6 @@
     <color name="deep_sea_base">#071B34</color>
     <color name="deep_sea_surface">#0D2748</color>
     <color name="deep_sea_decor">#153B6A</color>
-    <color name="deep_sea_card_stripe">#5479A3</color>
     <color name="deep_sea_accent">#F08C52</color>
     <color name="deep_sea_button_text">#F6A46B</color>
     <color name="deep_sea_hero_text">#FFE4CF</color>
@@ -55,4 +54,9 @@
     <color name="custom_dark_foreground">#F3EAD8</color>
     <color name="custom_dark_muted">#C3C9BA</color>
     <color name="custom_dark_outline">#6E776B</color>
+    <color name="status_complete">#339B69</color>
+    <color name="status_partial">#E08736</color>
+    <color name="status_failed">#D75151</color>
+    <color name="status_skipped">#D8B537</color>
+    <color name="status_missing">#9BA3AE</color>
 </resources>

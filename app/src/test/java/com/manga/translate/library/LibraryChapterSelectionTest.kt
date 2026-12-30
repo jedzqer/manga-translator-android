@@ -7,11 +7,11 @@ import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import androidx.core.widget.NestedScrollView
 import androidx.test.core.app.ApplicationProvider
 import com.manga.translate.R
 import com.manga.translate.databinding.FragmentLibraryBinding
+import com.manga.translate.di.appContainer
 import com.manga.translate.model.FolderItem
 import java.io.File
 import java.lang.reflect.Proxy
@@ -25,6 +25,47 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LibraryChapterSelectionTest {
+    @Test
+    @Config(qualifiers = "pt-rBR-w320dp-h480dp-notnight")
+    fun libraryShortcutsWrapAndFolderToolbarLeavesActionsVisibleOnNarrowScreens() {
+        val application = ApplicationProvider.getApplicationContext<Context>()
+        val configuration = android.content.res.Configuration(application.resources.configuration)
+        configuration.fontScale = 1.3f
+        val context = ContextThemeWrapper(
+            application.createConfigurationContext(configuration), R.style.Theme_MangaTranslator
+        )
+        val binding = FragmentLibraryBinding.inflate(LayoutInflater.from(context))
+        val density = context.resources.displayMetrics.density
+        fun layoutPage() {
+            binding.root.measure(
+                View.MeasureSpec.makeMeasureSpec((320 * density).toInt(), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec((480 * density).toInt(), View.MeasureSpec.EXACTLY)
+            )
+            binding.root.layout(0, 0, binding.root.measuredWidth, binding.root.measuredHeight)
+        }
+
+        layoutPage()
+        val shortcuts = listOf(binding.importEhviewerButton, binding.importCbzButton,
+            binding.floatingTranslateButton, binding.tutorialButton)
+        for (button in shortcuts) {
+            assertNotNull(button.icon)
+            assertTrue(button.width > 0)
+            assertTrue(button.height >= button.layout.height + button.compoundPaddingTop + button.compoundPaddingBottom)
+            assertEquals(0, button.layout.getEllipsisCount(button.lineCount - 1))
+        }
+        assertEquals(binding.importEhviewerButton.height, binding.importCbzButton.height)
+        assertEquals(binding.floatingTranslateButton.height, binding.tutorialButton.height)
+
+        binding.libraryListContainer.visibility = View.GONE
+        binding.folderDetailContainer.visibility = View.VISIBLE
+        binding.folderTitle.text = "A long collection title that wraps on a narrow display"
+        layoutPage()
+        assertNotNull(binding.folderToolbar.navigationIcon)
+        assertEquals(context.getString(R.string.folder_back), binding.folderToolbar.navigationContentDescription)
+        assertTrue(binding.folderDetailScroll.top >= binding.folderTopBar.bottom)
+        assertTrue(binding.folderTranslate.height >= 48 * density)
+    }
+
     @Test
     @Config(qualifiers = "en-w320dp-h480dp-notnight")
     fun singleAndMultipleChaptersOfferNormalTranslationInLightTheme() = checkSelection()
@@ -167,11 +208,9 @@ class LibraryChapterSelectionTest {
             LibraryUiCallbacks::class.java.classLoader,
             arrayOf(LibraryUiCallbacks::class.java)
         ) { _, _, _ -> null } as LibraryUiCallbacks
-        val repository = LibraryRepository(context)
         val controller = LibrarySelectionController(
-            images, com.manga.translate.storage.TranslationStore(),
-            com.manga.translate.storage.OcrStore(), repository,
-            LibraryPreferencesGateway(context, context.getSharedPreferences("selection-test", 0), repository),
+            images, context.appContainer.translationStore,
+            com.manga.translate.storage.OcrStore(),
             ui, LibraryDialogs(), { binding }, { context }, { _, _, _ -> }
         )
         controller.enterSelectionMode(File(context.cacheDir, "image.jpg"))

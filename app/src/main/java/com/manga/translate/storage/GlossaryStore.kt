@@ -3,17 +3,19 @@ package com.manga.translate.storage
 import com.manga.translate.platform.AppLogger
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 class GlossaryStore {
-    private val writeLocks = ConcurrentHashMap<String, Mutex>()
+    // A Windows JVM cannot atomically replace a file while a FileInputStream has it open.
+    // Use the same per-file monitor for the full read and read-modify-write operations.
+    private val fileLocks = ConcurrentHashMap<String, Any>()
+
+    private fun lockFor(file: File) = fileLocks.computeIfAbsent(file.canonicalPath) { Any() }
 
     fun load(folder: File, targetKey: String = DEFAULT_TARGET_KEY): MutableMap<String, String> {
         return try {
-            readGlossary(glossaryFileFor(folder, targetKey))
+            val file = glossaryFileFor(folder, targetKey)
+            synchronized(lockFor(file)) { readGlossary(file) }
         } catch (e: Exception) {
             AppLogger.log("GlossaryStore", "Failed to load glossary for ${folder.name}", e)
             mutableMapOf()
@@ -33,8 +35,7 @@ class GlossaryStore {
 
     fun save(folder: File, glossary: Map<String, String>, targetKey: String = DEFAULT_TARGET_KEY) {
         val file = glossaryFileFor(folder, targetKey)
-        val lock = writeLocks.computeIfAbsent(file.canonicalPath) { Mutex() }
-        runBlocking { lock.withLock { writeGlossary(file, glossary) } }
+        synchronized(lockFor(file)) { writeGlossary(file, glossary) }
     }
 
     /** Returns the committed glossary, keeping existing translations for conflicting terms. */
@@ -44,19 +45,16 @@ class GlossaryStore {
         targetKey: String = DEFAULT_TARGET_KEY
     ): Map<String, String> {
         val file = glossaryFileFor(folder, targetKey)
-        val lock = writeLocks.computeIfAbsent(file.canonicalPath) { Mutex() }
-        return runBlocking {
-            lock.withLock {
-                val latest = readGlossary(file)
-                val newEntries = additions.filter { (key, value) ->
-                    key.isNotBlank() && value.isNotBlank() && key !in latest
-                }.mapValues { (_, value) -> value.trim() }
-                if (newEntries.isNotEmpty()) {
-                    latest.putAll(newEntries)
-                    writeGlossary(file, latest)
-                }
-                latest
+        return synchronized(lockFor(file)) {
+            val latest = readGlossary(file)
+            val newEntries = additions.filter { (key, value) ->
+                key.isNotBlank() && value.isNotBlank() && key !in latest
+            }.mapValues { (_, value) -> value.trim() }
+            if (newEntries.isNotEmpty()) {
+                latest.putAll(newEntries)
+                writeGlossary(file, latest)
             }
+            latest
         }
     }
 

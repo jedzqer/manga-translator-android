@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fx_original">查看原图</string>
+    <string name="fx_translation">恢复译文</string>
+    <string name="fx_history">最近翻译（仅本次会话）</string>
+    <string name="fx_empty">本次会话暂无译文</string>
+    <string name="fx_clear">清空历史</string>
+    <string name="fx_auto">停稳后翻译</string>
+    <string name="fx_stop">停止自动翻译</string>
+    <string name="fx_warning">持续观察当前选区，画面停稳后自动翻译。切换应用也会继续，文字或图像可能发送给服务商并产生费用，也会增加耗电。请先确认选区。可从菜单停止，清屏或锁屏也会停止。</string>
+    <string name="fx_language">切换原文语言</string>
+    <string name="fx_no_frame">未获取到新画面。请确认共享的应用在前台，稍后重试。</string>
+</resources>

@@ -25,11 +25,11 @@ android {
 
     defaultConfig {
         externalNativeBuild.cmake.arguments += "-DANDROID_STL=c++_shared"
-        applicationId = "com.manga.translate.v3"
+        applicationId = "com.manga.translate.v4"
         minSdk = 24
         targetSdk = 37
-        versionCode = 143
-        versionName = "3.9.7"
+        versionCode = 145
+        versionName = "4.0.1"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -114,14 +114,6 @@ android {
     sourceSets["main"].assets.directories.addAll(listOf("src/main/assets", "../assets"))
 }
 
-// The API 28 rendering suite exercises Android graphics on an x86_64 AVD.
-androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
-    if (providers.gradleProperty("qaDeviceTest").orNull == "true" &&
-        providers.gradleProperty("qaEmulatorGraphics").orNull == "true") {
-        variant.packaging.jniLibs.excludes.add("**/*.so")
-    }
-}
-
 kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_17
@@ -144,6 +136,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:5.4.0")
     implementation("com.google.ai.edge.litert:litert:2.2.0")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")
+    implementation("me.zhanghai.android.libarchive:library:1.1.7")
     implementation("net.lingala.zip4j:zip4j:2.11.6")
     implementation("io.github.awxkee:avif-coder:2.2.1")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")

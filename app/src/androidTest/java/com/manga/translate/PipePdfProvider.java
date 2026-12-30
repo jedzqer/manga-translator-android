@@ -19,7 +19,7 @@ public class PipePdfProvider extends ContentProvider {
     }
 
     @Override public String getType(Uri uri) {
-        return "application/pdf";
+        return uri.getPath().endsWith(".png") ? "image/png" : "application/pdf";
     }
 
     @Override public Cursor query(Uri uri, String[] projection, String selection,
@@ -35,6 +35,14 @@ public class PipePdfProvider extends ContentProvider {
             PdfDocument pdf = new PdfDocument();
             try (ParcelFileDescriptor.AutoCloseOutputStream output =
                          new ParcelFileDescriptor.AutoCloseOutputStream(pipe)) {
+                if ("image/png".equals(type)) {
+                    android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(
+                            10, 10, android.graphics.Bitmap.Config.ARGB_8888);
+                    bitmap.eraseColor(0xff000000 | (uri.getPath().hashCode() & 0xffffff));
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output);
+                    bitmap.recycle();
+                    return;
+                }
                 PdfDocument.Page page = pdf.startPage(
                         new PdfDocument.PageInfo.Builder(3500, 3500, 1).create());
                 pdf.finishPage(page);

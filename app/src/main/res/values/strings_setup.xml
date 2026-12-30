@@ -1,0 +1,17 @@
+<resources>
+    <string name="setup_guide">设置向导</string>
+    <string name="setup_skip">跳过</string>
+    <string name="setup_done">完成</string>
+    <string name="setup_send">发送测试</string>
+    <string name="setup_charge">将向 %1$s（%2$s）发送一次请求，可能计费。短句测试随当前提示词、文风和自定义参数发送 Hello!，不发送漫画图片或作品译文。</string>
+    <string name="setup_save_test">保存并测试短句翻译</string>
+    <string name="setup_save_roles">保存当前模型选择和参数后再设置备用模型？</string>
+    <string name="setup_short">测试短句翻译</string>
+    <string name="setup_elapsed">%1$s · %2$d 毫秒</string>
+    <string name="setup_ok">短句翻译通过，返回格式正确</string>
+    <string name="setup_bad">测试失败，请检查模型和响应格式</string>
+    <string name="setup_busy">正在测试连接…</string>
+    <string name="setup_welcome">选择界面语言、翻译目标和 AI 模型。测试连接前会先征求你的同意。</string>
+    <string name="setup_reenter">地址已更改，请重新填写密钥。</string>
+    <string name="setup_unavailable">暂时无法安全保存密钥。原配置已保留，请稍后重试。</string>
+</resources>

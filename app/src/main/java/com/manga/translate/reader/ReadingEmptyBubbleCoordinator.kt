@@ -100,6 +100,20 @@ internal class ReadingEmptyBubbleCoordinator(
             return@withContext EmptyBubbleProcessOutcome(result, true, result.bubbles.count { it.needsTranslationRetry() })
         }
 
+        val ocrSettings = settingsStore.loadResolvedOcrApiSettings()
+        val language = getTranslationLanguage(folder)
+        val manualOnly = ocrSettings.useLocalOcr && !language.supportsLocalOcr() && ocrSettings.manualBubblesUseApi
+        val eligible = if (manualOnly) targets.filter { it.source == BubbleSource.MANUAL } else targets
+        if (eligible.isNotEmpty() && eligible.size < targets.size) {
+            withContext(Dispatchers.Main) {
+                android.widget.Toast.makeText(appContext, R.string.ocr_path_unsupported, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+        val route = com.manga.translate.ocr.OcrCapabilities(ocrSettings, vision = false)
+            .refillRoute(language, eligible.isNotEmpty() && eligible.all { it.source == BubbleSource.MANUAL })
+        if (!route.available) {
+            throw LlmRequestException(LlmErrorCode.MissingApiSettings, appContext.getString(route.label))
+        }
         if (!settingsStore.load().isValid()) {
             AppLogger.log("Reading", "Missing translate API settings for empty bubble translation")
             throw LlmRequestException(
@@ -108,11 +122,6 @@ internal class ReadingEmptyBubbleCoordinator(
             )
         }
 
-        val ocrSettings = settingsStore.loadResolvedOcrApiSettings()
-        val language = TranslationLanguage.resolveForOcr(
-            getTranslationLanguage(folder),
-            ocrSettings.useLocalOcr
-        )
         val useLocalOcr = ocrSettings.useLocalOcr && language.supportsLocalOcr()
         val glossary = withContext(Dispatchers.IO) { glossaryStore.load(folder, targetKey) }
         val cropSource = PipelineBitmapDecoder.openCropSource(imageFile) ?: return@withContext null
@@ -125,7 +134,7 @@ internal class ReadingEmptyBubbleCoordinator(
                     AppLogger.log("Reading", "Missing OCR API settings")
                     return@withContext null
                 }
-                for (bubble in targets) {
+                for (bubble in eligible) {
                     val text = ocrBubble(
                         imageFile = imageFile,
                         folder = folder,

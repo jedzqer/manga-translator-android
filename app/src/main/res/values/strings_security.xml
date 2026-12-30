@@ -1,0 +1,6 @@
+<resources>
+    <string name="backup_settings_summary">包含应用设置、AI 供应商配置和自定义字体。</string>
+    <string name="backup_include_keys">包含 API 密钥（明文）</string>
+    <string name="backup_include_keys_hint">默认不含密钥。换设备后需重新填写。勾选后，任何拿到备份的人都能使用你的密钥。</string>
+    <string name="backup_import_security">只导入可信备份。旧版或含密钥的备份会替换本机配置和密钥。无密钥备份仅沿用供应商和地址均匹配的密钥。</string>
+</resources>

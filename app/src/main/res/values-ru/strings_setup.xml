@@ -1,0 +1,17 @@
+<resources>
+    <string name="setup_guide">Первичная настройка</string>
+    <string name="setup_skip">Пропустить</string>
+    <string name="setup_done">Готово</string>
+    <string name="setup_send">Отправить запрос</string>
+    <string name="setup_charge">Отправить один запрос на %1$s (%2$s)? Возможна оплата. Для перевода отправляются Hello!, текущая инструкция, стиль и параметры. Изображения и сохранённые переводы не отправляются.</string>
+    <string name="setup_save_test">Сохранить и проверить перевод фразы</string>
+    <string name="setup_save_roles">Сохранить выбранные модели и параметры перед настройкой резервных моделей?</string>
+    <string name="setup_short">Проверить перевод фразы</string>
+    <string name="setup_elapsed">%1$s · %2$d мс</string>
+    <string name="setup_ok">Фраза переведена, формат ответа верный</string>
+    <string name="setup_bad">Проверьте модель и формат ответа</string>
+    <string name="setup_busy">Проверка подключения…</string>
+    <string name="setup_welcome">Выберите язык интерфейса, язык перевода и модель ИИ. Проверка подключения требует подтверждения.</string>
+    <string name="setup_reenter">Адрес изменён. Введите ключ ещё раз.</string>
+    <string name="setup_unavailable">Не удалось безопасно сохранить ключ. Прежние настройки сохранены. Повторите попытку позже.</string>
+</resources>

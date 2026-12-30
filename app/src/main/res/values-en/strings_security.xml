@@ -1,0 +1,6 @@
+<resources>
+    <string name="backup_settings_summary">Includes app settings, AI provider profiles and custom fonts.</string>
+    <string name="backup_include_keys">Include API keys in plain text</string>
+    <string name="backup_include_keys_hint">Keys are excluded by default. Enter them again on a new device. If selected, anyone with the backup can use your keys.</string>
+    <string name="backup_import_security">Import only trusted backups. Older backups and those with keys replace local settings and keys. Backups without keys reuse local keys only for matching providers and endpoints.</string>
+</resources>

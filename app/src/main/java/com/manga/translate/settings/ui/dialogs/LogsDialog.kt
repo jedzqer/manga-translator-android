@@ -78,7 +78,7 @@ internal class LogsDialog(
         val uri = FileProvider.getUriForFile(
             fragment.requireContext(),
             "${fragment.requireContext().packageName}.fileprovider",
-            file
+            if (file.extension == "log") AppLogger.shareableLog(file) else file
         )
         val mimeType = if (file.extension.lowercase(Locale.US) == "zip") {
             "application/zip"

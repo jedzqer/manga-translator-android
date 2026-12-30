@@ -52,6 +52,8 @@ class CustomPromptDialogTest {
                 View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.AT_MOST))
             decor.layout(0, 0, decor.measuredWidth, decor.measuredHeight)
             val scroll = editor.parent.parent as ScrollView
+            // Check the final position without waiting for an animated scroll frame.
+            scroll.isSmoothScrollingEnabled = false
             scroll.fullScroll(View.FOCUS_DOWN)
             assertTrue(scroll.scrollY > 0)
             for (id in listOf(R.id.prompt_import, R.id.prompt_export, R.id.prompt_pack_export, R.id.prompt_pack_import, R.id.prompt_reset)) {

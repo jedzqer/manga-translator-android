@@ -17,7 +17,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:background="@drawable/bg_dialog_card"
+        android:background="@drawable/bg_soft_panel"
         android:padding="14dp"
         android:textAppearance="@style/Widget.MangaTranslator.BodyMuted" />
 
@@ -26,7 +26,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
-        android:background="@drawable/bg_dialog_card"
+        android:background="@drawable/bg_soft_panel"
         android:padding="14dp"
         android:textAppearance="@style/Widget.MangaTranslator.BodyMuted" />
 
@@ -59,7 +59,7 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <androidx.appcompat.widget.AppCompatButton
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/ai_provider_profiles_save_new_button"
             style="@style/Widget.MangaTranslator.DialogActionButton"
             android:layout_width="0dp"
@@ -68,7 +68,7 @@
             android:layout_weight="1"
             android:text="@string/ai_provider_profiles_save_new" />
 
-        <androidx.appcompat.widget.AppCompatButton
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/ai_provider_profiles_apply_button"
             style="@style/Widget.MangaTranslator.DialogActionButton"
             android:layout_width="0dp"
@@ -87,7 +87,7 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <androidx.appcompat.widget.AppCompatButton
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/ai_provider_profiles_overwrite_button"
             style="@style/Widget.MangaTranslator.DialogActionButton"
             android:layout_width="0dp"
@@ -96,7 +96,7 @@
             android:layout_weight="1"
             android:text="@string/ai_provider_profiles_overwrite" />
 
-        <androidx.appcompat.widget.AppCompatButton
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/ai_provider_profiles_delete_button"
             style="@style/Widget.MangaTranslator.DialogActionButton"
             android:layout_width="0dp"

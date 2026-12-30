@@ -1,0 +1,8 @@
+<resources>
+    <string name="shared_folder">分享的圖片</string>
+    <string name="shared_new">新增分享圖片資料夾</string>
+    <string name="shared_copying">正在本機檢查並匯入圖片…</string>
+    <string name="shared_added">已匯入 %1$d 張圖片，已略過重複項目</string>
+    <string name="shared_select">將 %1$d 張圖片匯入本機目錄</string>
+    <string name="shared_error">分享匯入失敗。請檢查讀取權限和剩餘空間。限 100 張 JPG、PNG 或 WebP，每張不超過 64 MiB，總計不超過 512 MiB。</string>
+</resources>

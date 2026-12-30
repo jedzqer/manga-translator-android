@@ -7,15 +7,20 @@ import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.manga.translate.background.TranslationKeepAliveService
+import com.manga.translate.background.QueueResult
+import com.manga.translate.background.translationQueue
+import com.manga.translate.translation.ImageUploadApproval
+import kotlinx.coroutines.runBlocking
 import com.manga.translate.di.appContainer
 import com.manga.translate.di.AppContainer
-import com.manga.translate.model.ApiFormat
 import com.manga.translate.model.BubbleSource
 import com.manga.translate.model.OcrBubble
 import com.manga.translate.model.OcrMetadata
 import com.manga.translate.model.PageOcrResult
 import com.manga.translate.model.TranslationLanguage
-import com.manga.translate.settings.ApiSettings
+import com.manga.translate.settings.AiProvider
+import com.manga.translate.settings.ModelCapabilities
+import com.manga.translate.settings.SavedAiModel
 import com.manga.translate.settings.OcrApiSettings
 import com.manga.translate.storage.TranslationTaskPersistence
 import com.manga.translate.translation.FolderTranslationTask
@@ -41,6 +46,59 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class BatchTranslationDeviceTest {
+    @Test fun pausedQueueRejectsChangedSourcesBeforeNetwork() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        check(context.packageName.endsWith(".qa"))
+        val app = context.appContainer
+        val settings = app.settingsStore
+        val queue = translationQueue.state
+        fun await(condition: () -> Boolean) {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
+            while (!condition() && System.nanoTime() < deadline) Thread.sleep(25)
+            assertTrue(condition())
+        }
+        ServerSocket(0, 16, InetAddress.getByName("127.0.0.1")).use { listener ->
+            val provider = AiProvider(url = "http://127.0.0.1:${listener.localPort}/v1", key = "local", retries = 1)
+            val model = SavedAiModel(provider.id, "device-vision", capabilities = ModelCapabilities(vision = true))
+            settings.aiCatalog.update { it.copy(providers = listOf(provider), models = listOf(model),
+                main = model.id, ocr = model.id, vl = model.id) }
+            settings.saveOcrApiSettings(OcrApiSettings(useLocalOcr = false, apiUrl = provider.url,
+                apiKey = provider.key, modelName = model.name, timeoutSeconds = 30))
+            for (vl in listOf(false, true)) {
+                val repo = app.libraryRepository
+                val folder = requireNotNull(repo.createFolder(".import-staging-" + System.nanoTime()))
+                val images = (1..3).map { File(folder, "$it.jpg").apply { writeText("before") } }
+                val task = FolderTranslationTask(folder = folder, images = images, force = false,
+                    fullTranslate = false, glossaryProcessingEnabled = false, useVlDirectTranslate = vl,
+                    language = TranslationLanguage.JA_TO_ZH)
+                val descriptor = TranslationTaskPersistence.fromFolder(task)
+                val approval = runBlocking {
+                    ImageUploadApproval.capture(settings, descriptor, app.libraryPreferencesGateway).withSources(descriptor)
+                }
+                assertEquals(3, approval.sources.size)
+                translationQueue.hold(true)
+                TranslationKeepAliveService.startTranslationTask(context, descriptor.copy(imageApproval = approval))
+                await { queue.value.waiting.isNotEmpty() }
+                val id = queue.value.waiting.single().id
+                val destination = if (vl) requireNotNull(repo.renameFolder(folder, "moved-" + System.nanoTime())) else {
+                    val time = images[0].lastModified()
+                    images[0].writeText("change")
+                    images[0].setLastModified(time)
+                    assertTrue(images[1].delete())
+                    folder
+                }
+                TranslationKeepAliveService.continueQueue(context)
+                await { queue.value.history.firstOrNull()?.first?.id == id }
+                val (item, outcome) = queue.value.history.first()
+                assertEquals(QueueResult.FAILED, outcome)
+                images.forEachIndexed { index, file -> assertEquals(vl || index < 2, item.detail.contains(file.name)) }
+                assertTrue(repo.deleteFolder(destination))
+            }
+            listener.soTimeout = 300
+            assertTrue(runCatching { listener.accept().close() }.exceptionOrNull() is java.net.SocketTimeoutException)
+        }
+    }
+
     @Test
     fun largeBatchRunsInForegroundServiceAndPersistsEveryPage() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -99,25 +157,22 @@ class BatchTranslationDeviceTest {
         }.apply { name = "device-translation-mock"; start() }
 
         try {
-            Log.i("BatchDeviceTest", "Seeding $pageCount pages")
-            seedSyntheticPages(context, container, images)
-            Log.i("BatchDeviceTest", "Seed complete; starting service")
-            settings.saveApiRetryCount(0)
+            val provider = AiProvider(url = "http://127.0.0.1:${listener.localPort}/v1/chat/completions",
+                key = "local-batch", retries = 1)
+            val text = SavedAiModel(provider.id, "device-translation")
+            val ocr = SavedAiModel(provider.id, "device-ocr", capabilities = ModelCapabilities(vision = true))
+            settings.aiCatalog.update { catalog ->
+                catalog.copy(providers = catalog.providers + provider, models = catalog.models + listOf(text, ocr),
+                    main = text.id, ocr = ocr.id)
+            }
+            settings.saveApiRetryCount(1)
             settings.saveMaxConcurrency(1)
             settings.saveTranslationBatchPages(requestBatch)
-            settings.saveOcrApiSettings(OcrApiSettings(
-                useLocalOcr = false,
-                apiUrl = "http://127.0.0.1:${listener.localPort}/v1/chat/completions",
-                apiKey = "device-test-key",
-                modelName = "device-ocr",
-                timeoutSeconds = 30
-            ))
-            settings.save(ApiSettings(
-                apiUrl = "http://127.0.0.1:${listener.localPort}/v1/chat/completions",
-                apiKey = "device-test-key",
-                modelName = "device-translation",
-                apiFormat = ApiFormat.OPENAI_COMPATIBLE
-            ))
+            settings.saveOcrApiSettings(OcrApiSettings(useLocalOcr = false, apiUrl = provider.url,
+                apiKey = provider.key, modelName = ocr.name, timeoutSeconds = 30))
+            Log.i("BatchDeviceTest", "Seeding $pageCount pages")
+            seedSyntheticPages(context, container, images)
+            Log.i("BatchDeviceTest", "Seed complete, starting service")
             val task = FolderTranslationTask(
                 folder = folder,
                 images = images,
@@ -127,10 +182,11 @@ class BatchTranslationDeviceTest {
                 useVlDirectTranslate = false,
                 language = TranslationLanguage.JA_TO_ZH
             )
-            TranslationKeepAliveService.startTranslationTask(
-                context,
-                TranslationTaskPersistence.fromFolder(task)
-            )
+            val descriptor = TranslationTaskPersistence.fromFolder(task)
+            val approval = runBlocking {
+                ImageUploadApproval.capture(settings, descriptor, container.libraryPreferencesGateway).withSources(descriptor)
+            }
+            TranslationKeepAliveService.startTranslationTask(context, descriptor.copy(imageApproval = approval))
 
             val deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(10)
             var state = com.manga.translate.platform.GlobalTaskProgressStore.state.value
@@ -139,9 +195,11 @@ class BatchTranslationDeviceTest {
                 state = com.manga.translate.platform.GlobalTaskProgressStore.state.value
             }
             assertTrue("Foreground service never took ownership of the task", state.running)
-            InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(
-                android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME
-            )
+            if (InstrumentationRegistry.getArguments().getString("keepScreen") != "true") {
+                InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(
+                    android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME
+                )
+            }
             var lastReport = 0L
             while (!state.terminal && System.nanoTime() < deadline) {
                 serverFailure.get()?.let { throw AssertionError("Mock translation server failed", it) }
@@ -158,7 +216,9 @@ class BatchTranslationDeviceTest {
             assertEquals("Expected all pages to be sent", pageCount, requestItemCounts.sum())
             assertTrue("Requests exceeded configured batch size: $requestItemCounts", requestItemCounts.all { it <= requestBatch })
             Log.i("BatchDeviceTest", "Terminal state=$state; validating $pageCount results")
-            assertEquals(pageCount, images.count { container.translationStore.translationFileFor(it).isFile })
+            val summaries = container.translationStore.summaries(folder)
+            assertEquals(images.map { it.name }.toSet(), summaries.keys)
+            assertTrue(summaries.values.all { it.readable && it.translated })
             images.forEachIndexed { index, image ->
                 val result = container.translationStore.load(image)
                 assertNotNull("Missing translation for page $index", result)
@@ -167,7 +227,7 @@ class BatchTranslationDeviceTest {
         } finally {
             listener.close()
             serverThread.join(TimeUnit.SECONDS.toMillis(10))
-            folder.deleteRecursively()
+            container.libraryRepository.deleteFolder(folder)
         }
     }
 
@@ -177,16 +237,10 @@ class BatchTranslationDeviceTest {
         images: List<File>
     ) {
         val bitmap = Bitmap.createBitmap(240, 320, Bitmap.Config.ARGB_8888)
-        val ocrSettings = OcrApiSettings(
-            useLocalOcr = false,
-            apiUrl = "http://127.0.0.1/mock",
-            apiKey = "device-test-key",
-            modelName = "device-ocr",
-            timeoutSeconds = 30
-        )
+        val ocrSettings = container.settingsStore.loadResolvedOcrApiSettings()
         val cacheMode = "api|${buildDetectionStrategyTag(240, 320)}|bubbles_and_text"
         val promptFingerprint = container.customPromptStore.fingerprint(context, "prompts/ocr_prompts.json")
-        val engine = "api:${ocrSettings.modelName}|masked-tiles-v1" +
+        val engine = "api:${ocrSettings.cacheIdentity()}|masked-tiles-v1" +
             promptFingerprint.takeIf(String::isNotEmpty)?.let { "|prompt:$it" }.orEmpty()
         try {
             images.forEachIndexed { index, image ->

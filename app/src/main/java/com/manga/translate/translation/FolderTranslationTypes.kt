@@ -5,6 +5,7 @@ import com.manga.translate.model.PageOcrResult
 import com.manga.translate.model.PageTranslationStatus
 import com.manga.translate.model.TranslationResult
 import com.manga.translate.model.deriveStatus
+import com.manga.translate.storage.PageProgressStatus
 import java.io.File
 
 internal const val STANDARD_PROMPT_ASSET = "prompts/llm_prompts.json"
@@ -42,3 +43,11 @@ internal data class PipelinedStandardPage(
         val preparationFailed: Boolean = false
 )
 
+
+internal fun shouldRecover(status: PageProgressStatus?, result: TranslationResult?, recovery: Recovery): Boolean {
+    if (status == PageProgressStatus.SKIPPED) return false
+    if (recovery == Recovery.FAILED && status != PageProgressStatus.FAILED) return false
+    if (result == null) return true
+    return !result.metadata.isManual() && result.canRefillPendingBubbles() && result.bubbles.any { it.needsTranslationRetry() } &&
+        result.deriveStatus() == PageTranslationStatus.PARTIAL
+}

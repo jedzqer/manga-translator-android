@@ -1,0 +1,13 @@
+<resources>
+    <string name="text_fallback_settings">漫画库备用模型</string>
+    <string name="fallback_text">文字翻译</string>
+    <string name="fallback_vl">VL 整页直译</string>
+    <string name="fallback_ocr">API OCR 与补充</string>
+    <string name="fallback_destinations">%1$s 图片发送顺序（含备用）%2$s。可能产生额外费用。</string>
+    <string name="fallback_image_note">默认关闭。只列出支持视觉的模型。遇到临时错误时，使用剩余尝试次数，按勾选顺序将图片和提示词发送给备用供应商。VL 还可能发送译名。启动时须确认发送对象，可能产生额外费用。取消全部勾选可关闭。</string>
+    <string name="fallback_attempt">尝试备用模型 %1$s</string>
+    <string name="fallback_privacy">默认关闭。勾选并确认后，漫画库文字翻译遇到临时错误时，会按勾选顺序将原文、提示词、译名和剧情概览发给所选供应商，可能产生费用。不发送图片或悬浮窗内容。备用请求占用原重试次数。取消全部勾选可关闭。</string>
+    <string name="fallback_empty">请先配置主模型和其他可用模型。</string>
+    <string name="fallback_last">本次运行最近尝试的备用模型 %1$s</string>
+    <string name="fallback_masked">VL 仅气泡和文字区域</string>
+</resources>

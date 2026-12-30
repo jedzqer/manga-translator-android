@@ -1,0 +1,6 @@
+<resources>
+    <string name="backup_settings_summary">Inclui configurações do app, perfis dos provedores de IA e fontes personalizadas.</string>
+    <string name="backup_include_keys">Incluir chaves de API em texto simples</string>
+    <string name="backup_include_keys_hint">Por padrão, as chaves ficam de fora. Insira-as novamente em outro dispositivo. Se marcar esta opção, qualquer pessoa com o backup poderá usar suas chaves.</string>
+    <string name="backup_import_security">Importe apenas backups confiáveis. Backups antigos ou com chaves substituem as configurações e chaves locais. Sem chaves, só são reutilizadas as chaves do mesmo provedor e endereço.</string>
+</resources>

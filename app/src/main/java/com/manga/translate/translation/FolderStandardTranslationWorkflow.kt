@@ -53,6 +53,10 @@ internal class FolderStandardTranslationWorkflow(
         onCountUpdated: suspend (processedCount: Int, failedCount: Int) -> Unit
     ): PageExecutionSummary {
         val fullVisual = preferencesGateway.isVlFullVisualEnabled(folder)
+        val approved = currentCoroutineContext()[ImageUploadApproval]?.fullVisualByFolder
+        if (useVlDirectTranslate && !approved.isNullOrEmpty() && approved[folder.absolutePath] != fullVisual) {
+            throw LlmRequestException(com.manga.translate.network.LlmErrorCode.MissingApiSettings)
+        }
         val applyCrossPageMerge = !useVlDirectTranslate &&
             shouldApplyCrossPageBubbleMerge(folder)
 
@@ -217,40 +221,42 @@ internal class FolderStandardTranslationWorkflow(
                     }
                 }
                 pages.forEachOrderedBounded(ocrConcurrency, prepare = { image ->
-                    currentCoroutineContext().ensureActive()
-                    val prepared = try {
-                        if (requestFailed.get()) {
-                            PreparedStandardPage(image, null)
+                    translationUnit {
+                        currentCoroutineContext().ensureActive()
+                        val prepared = try {
+                            if (requestFailed.get()) {
+                                PreparedStandardPage(image, null)
+                            } else {
+                                onPrepareProgress(preparedCount.get(), pages.size, image.name)
+                                ocrPreparation.prepareStandardPageForTranslation(
+                                    image = image,
+                                    force = force,
+                                    useVlDirectTranslate = false,
+                                    language = language,
+                                    onlyTranslateBubbles = onlyTranslateBubbles
+                                )
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            AppLogger.log("Library", "Prepare standard page failed for ${image.name}", e)
+                            null
+                        }
+                        val item = if (prepared != null) {
+                            PipelinedStandardPage(
+                                image = prepared.image,
+                                ocrResult = prepared.ocrResult
+                            )
                         } else {
-                            onPrepareProgress(preparedCount.get(), pages.size, image.name)
-                            ocrPreparation.prepareStandardPageForTranslation(
+                            PipelinedStandardPage(
                                 image = image,
-                                force = force,
-                                useVlDirectTranslate = false,
-                                language = language,
-                                onlyTranslateBubbles = onlyTranslateBubbles
+                                ocrResult = null,
+                                preparationFailed = true
                             )
                         }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Throwable) {
-                        AppLogger.log("Library", "Prepare standard page failed for ${image.name}", e)
-                        null
+                        onPrepareProgress(preparedCount.incrementAndGet(), pages.size, image.name)
+                        item
                     }
-                    val item = if (prepared != null) {
-                        PipelinedStandardPage(
-                            image = prepared.image,
-                            ocrResult = prepared.ocrResult
-                        )
-                    } else {
-                        PipelinedStandardPage(
-                            image = image,
-                            ocrResult = null,
-                            preparationFailed = true
-                        )
-                    }
-                    onPrepareProgress(preparedCount.incrementAndGet(), pages.size, image.name)
-                    item
                 }, consume = { item ->
                     // Partial results and failed preparation must use the single-page path.
                     if (item.ocrResult == null || item.preparationFailed) {
@@ -374,7 +380,7 @@ internal class FolderStandardTranslationWorkflow(
             val consumers = List(minOf(maxConcurrency, windowSize / batchSize)) {
                 launch {
                     for (item in channel) {
-                        processBatch(item)
+                        translationUnit { processBatch(item) }
                     }
                 }
             }

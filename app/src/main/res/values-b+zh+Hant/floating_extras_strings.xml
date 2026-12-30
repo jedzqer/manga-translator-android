@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fx_original">查看原圖</string>
+    <string name="fx_translation">恢復譯文</string>
+    <string name="fx_history">最近翻譯（僅限本次工作階段）</string>
+    <string name="fx_empty">本次工作階段尚無譯文</string>
+    <string name="fx_clear">清除記錄</string>
+    <string name="fx_auto">停穩後翻譯</string>
+    <string name="fx_stop">停止自動翻譯</string>
+    <string name="fx_warning">持續觀察目前選區，畫面停穩後自動翻譯。切換應用程式也會繼續，文字或影像可能傳給服務商並產生費用，也會增加耗電。請先確認選區。可從選單停止，清除畫面或鎖定螢幕也會停止。</string>
+    <string name="fx_language">切換原文語言</string>
+    <string name="fx_no_frame">未取得新畫面。請確認分享的應用程式在前景，稍後再試。</string>
+</resources>

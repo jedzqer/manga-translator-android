@@ -66,17 +66,17 @@ class TranslationPageBatchTest {
             assertEquals(listOf("first style", "second style"), gateway.styles)
             assertEquals(2, gateway.calls)
             pipeline.saveResult(pages[0].imageFile, results[0].result)
-            val json = container.translationStore.translationFileFor(pages[0].imageFile)
-            val saved = json.readText()
+            val saved = container.translationStore.savedPageSnapshot(pages[0].imageFile)
             container.libraryPreferencesGateway.setTranslationStyle(first, "changed style")
-            val loaded = requireNotNull(pipeline.loadValidTranslation(pages[0].imageFile))
+            val loaded = requireNotNull(pipeline.loadAnyTranslation(pages[0].imageFile))
             assertEquals("translated:source", loaded.bubbles.single().translatedText)
             assertTrue(pipeline.hasValidTranslation(pages[0].imageFile))
-            assertEquals(saved, json.readText())
+            assertEquals(saved.result, loaded)
+            assertEquals(saved, container.translationStore.savedPageSnapshot(pages[0].imageFile))
         } finally {
             listOf(first, second).forEach {
                 container.libraryPreferencesGateway.clearFolderSettings(it)
-                it.deleteRecursively()
+                container.libraryRepository.deleteFolder(it)
             }
         }
     }

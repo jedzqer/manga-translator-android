@@ -85,6 +85,28 @@ class CustomPromptStoreTest {
         store.reset(context, asset)
     }
 
+    @Test fun changingTheTargetNeverSharesOrClearsAnotherInterfaceOverride() {
+        fun localized(tag: String) = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+            setLocales(LocaleList(Locale.forLanguageTag(tag)))
+        })
+        val english = localized("en")
+        val russian = localized("ru")
+        PromptAssetResolver.saveTranslationTargetLanguage(russian, "en")
+        try {
+            store.save(english, asset, store.builtIn(english, asset))
+            val before = store.fingerprint(english, asset)
+            assertTrue(before.isNotEmpty())
+            assertEquals("", store.fingerprint(russian, asset))
+            store.save(russian, asset, store.builtIn(russian, asset))
+            store.reset(russian, asset)
+            assertEquals(before, store.fingerprint(english, asset))
+        } finally {
+            PromptAssetResolver.saveTranslationTargetLanguage(context, "")
+            store.reset(english, asset)
+            store.reset(russian, asset)
+        }
+    }
+
     @Test fun `translation prompt must retain target language variable`() {
         val original = store.builtIn(context, asset)
         val withoutVariable = original.replace("{{TARGET_LANGUAGE}}", "French")

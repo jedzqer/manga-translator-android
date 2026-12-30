@@ -12,13 +12,12 @@ import android.media.RingtoneManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
-import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import com.manga.translate.R
 import com.manga.translate.app.MainActivity
 import com.manga.translate.detection.LocalModelMemoryManager
 import com.manga.translate.di.appContainer
-import com.manga.translate.library.FolderTypesetResult
+import com.manga.translate.library.TypesetOptions
 import com.manga.translate.library.LibraryUiBridge
 import com.manga.translate.platform.AppLogger
 import com.manga.translate.platform.GlobalTaskProgressStore
@@ -27,6 +26,11 @@ import com.manga.translate.platform.TranslationCancellationRegistry
 import com.manga.translate.storage.TranslationTaskDescriptor
 import com.manga.translate.storage.TranslationTaskPersistence
 import com.manga.translate.storage.toFolderTasks
+import com.manga.translate.translation.TranslationPause
+import com.manga.translate.translation.ImageUploadApproval
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -36,7 +40,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class TranslationKeepAliveService : Service() {
@@ -51,11 +54,13 @@ class TranslationKeepAliveService : Service() {
     private val taskPersistence by lazy(LazyThreadSafetyMode.NONE) {
         TranslationTaskPersistence(applicationContext)
     }
+    private var pauseGate: TranslationPause? = null
     private var translationJob: Job? = null
     private val taskRegistry = KeepAliveTaskRegistry()
     private var localModelLease: LocalModelMemoryManager.LocalModelLease? = null
     private var currentTaskLabel: String = ""
     private var taskProgress: TaskProgressWriter? = null
+    private var latestStartId = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -71,10 +76,27 @@ class TranslationKeepAliveService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_CANCEL_TRANSLATION) {
-            if (taskProgress != null && intent.getStringExtra(EXTRA_TASK_ID) == taskProgress?.taskId) {
+        latestStartId = startId
+        if (intent != null && intent.action in setOf(ACTION_CANCEL_TRANSLATION, ACTION_PAUSE, ACTION_RESUME)) {
+            val run = translationQueue.state.value.active
+            val requestedId = intent.getStringExtra(EXTRA_TASK_ID)
+            if (intent.action == ACTION_CANCEL_TRANSLATION && requestedId != null && taskProgress?.taskId == requestedId) {
                 handleCancelTranslation()
-            }
+            } else if (run != null && run.taskId == requestedId) {
+                when (intent.action) {
+                    ACTION_PAUSE -> if (run.phase == QueuePhase.RUNNING && pauseGate != null) {
+                        translationQueue.phase(run.taskId, QueuePhase.PAUSING)
+                        taskProgress?.status(getString(R.string.queue_pausing))
+                        pauseGate?.pause()
+                    }
+                    ACTION_RESUME -> if (run.phase == QueuePhase.PAUSED || run.phase == QueuePhase.PAUSING) {
+                        if (run.phase == QueuePhase.PAUSED) acquireResources()
+                        translationQueue.phase(run.taskId, QueuePhase.RUNNING)
+                        taskProgress?.status(getString(R.string.queue_running))
+                        pauseGate?.resume()
+                    }
+                }
+            } else if (!taskRegistry.hasActiveTasks) stopSelf(startId)
             return START_NOT_STICKY
         }
         ensureForegroundNotificationChannel()
@@ -85,24 +107,21 @@ class TranslationKeepAliveService : Service() {
         val content = intent?.getStringExtra(EXTRA_CONTENT)
             ?: getString(R.string.translation_preparing)
         when (intent?.action) {
-            ACTION_START_TRANSLATION_TASK -> {
-                val descriptor = takePendingTranslationTask(intent)
-                if (taskRegistry.translationActive) return START_NOT_STICKY
-                descriptor?.let {
-                    currentTaskLabel = describeTaskLabel(this, descriptor)
+            ACTION_START_TRANSLATION_TASK, ACTION_CONTINUE_QUEUE -> {
+                if (intent.action == ACTION_CONTINUE_QUEUE) {
+                    translationQueue.hold(false)
+                } else {
+                    takePendingTranslationTask(intent)?.let {
+                        if (taskRegistry.translationActive || translationQueue.state.value.hold) {
+                            LibraryUiBridge.showToast(R.string.queue_queued)
+                        }
+                        translationQueue.append(QueueItem(requireNotNull(intent.getStringExtra(EXTRA_TASK_ID)), it))
+                    }
                 }
-                startForeground(
-                    NOTIFICATION_ID,
-                    buildNotification(this, title, message, content, null, null)
-                )
-                if (descriptor == null) {
-                    finishIdleTask(
-                        clearPersistedTask = true
-                    )
-                    return START_NOT_STICKY
+                if (!taskRegistry.translationActive) {
+                    startForeground(NOTIFICATION_ID, buildNotification(this, title, message, content, null, null))
+                    drainQueue()
                 }
-                startTranslationTask(descriptor, requireNotNull(intent.getStringExtra(EXTRA_TASK_ID)))
-                // Do not ask the system to restart this translation after process death.
                 return START_NOT_STICKY
             }
             ACTION_START_EXPORT_TASK -> {
@@ -165,6 +184,9 @@ class TranslationKeepAliveService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        // Never silently drain orphaned items on an unrelated start after an unexpected teardown.
+        if (translationQueue.state.value.waiting.isNotEmpty()) translationQueue.hold(true)
+        taskProgress?.let { translationQueue.finish(it.taskId, QueueResult.CANCELED) }
         val activeJob = translationJob
         translationJob = null
         taskRegistry.finishTranslation()
@@ -236,8 +258,26 @@ class TranslationKeepAliveService : Service() {
         } else {
             cancelActionEnabled = false
             if (!GlobalTaskProgressStore.state.value.terminal) GlobalTaskProgressStore.reset()
-            stopSelf()
+            // A continue intent may already be queued while the held item is becoming visible.
+            stopSelf(latestStartId)
         }
+    }
+
+    private fun drainQueue() {
+        if (taskRegistry.translationActive) return
+        val run = translationQueue.claim()
+        if (run == null) {
+            finishIdleTask(clearPersistedTask = true)
+            return
+        }
+        currentTaskLabel = describeTaskLabel(this, run.item.descriptor)
+        taskRegistry.startTranslation()
+        startTranslationTask(run.item.descriptor, run.taskId)
+    }
+
+    private fun acquireResources() {
+        acquireWakeLock()
+        localModelLease = applicationContext.appContainer.localModelMemoryManager.acquire("TranslationKeepAlive")
     }
 
     private fun startTranslationTask(descriptor: TranslationTaskDescriptor, taskId: String) {
@@ -249,24 +289,19 @@ class TranslationKeepAliveService : Service() {
             getString(R.string.translation_keepalive_title), getString(R.string.translation_preparing))
         taskProgress = progress
         taskPersistence.save(descriptor)
-        acquireWakeLock()
-        localModelLease = applicationContext.appContainer.localModelMemoryManager.acquire("TranslationKeepAlive")
+        acquireResources()
         translationJob = if (descriptor.mode == TranslationTaskPersistence.MODE_TYPESET) {
-            descriptor.collectionFolderPath?.let { startTypesetting(File(it), progress) }
+            descriptor.collectionFolderPath?.let { startTypesetting(File(it), progress, descriptor.typesetOptions) }
         } else {
             launchTranslation(descriptor, progress, taskId)
         }
-        if (translationJob == null) {
+        val startedJob = translationJob
+        if (startedJob == null) {
             progress.fail(getString(R.string.translation_keepalive_title), GlobalTaskProgressStore.state.value.detail)
-            // The coordinator may return null when everything is already done,
-            // inputs are empty, or startup validation fails before launching a job.
-            finishIdleTask(
-                clearPersistedTask = true
-            )
+            finishRun(progress)
             return
         }
-        val startedJob = translationJob ?: return
-        taskRegistry.startTranslation()
+        translationQueue.trackWriter(startedJob)
         startedJob.invokeOnCompletion { failure ->
             serviceScope.launch {
                 if (translationJob !== startedJob) return@launch
@@ -275,38 +310,72 @@ class TranslationKeepAliveService : Service() {
                 } else if (failure != null) {
                     progress.fail(getString(R.string.translation_keepalive_title), getString(R.string.translation_failed))
                 }
-                translationJob = null
-                taskRegistry.finishTranslation()
-                GlobalTaskProgressStore.release(progress.taskId)
-                LibraryUiBridge.clearModelErrors(progress.taskId)
-                maybeNotifyTranslationFinished()
-                taskPersistence.clear()
-                releaseLocalModelLease()
-                releaseWakeLock()
-                taskRegistry.foregroundExportTask?.let(::showExportProgress) ?: run {
-                    cancelActionEnabled = false
-                    stopSelf()
-                }
+                finishRun(progress)
             }
         }
     }
 
-    private fun startTypesetting(folder: File, progress: TaskProgressWriter): Job {
-        val title = getString(R.string.folder_typeset)
+    private fun finishRun(progress: TaskProgressWriter) {
+        translationJob = null
+        pauseGate = null
+        cancelActionEnabled = false
+        LibraryUiBridge.clearModelErrors(progress.taskId)
+        maybeNotifyTranslationFinished()
+        taskPersistence.clear()
+        releaseLocalModelLease()
+        releaseWakeLock()
+        val state = GlobalTaskProgressStore.state.value
+        val result = when {
+            state.canceled -> QueueResult.CANCELED
+            state.error || !state.terminal -> QueueResult.FAILED
+            else -> QueueResult.DONE
+        }
+        serviceScope.launch {
+            // Keep ownership through acknowledgement. Yield also bounds synchronous validation failures.
+            if (LibraryUiBridge.pendingErrors.value.any { it.taskId == progress.taskId }) {
+                translationQueue.phase(progress.taskId, QueuePhase.AWAITING_ACK)
+                LibraryUiBridge.pendingErrors.first { errors -> errors.none { it.taskId == progress.taskId } }
+            }
+            yield()
+            taskRegistry.finishTranslation()
+            GlobalTaskProgressStore.release(progress.taskId)
+            taskProgress = null
+            translationQueue.finish(progress.taskId, result, state.detail)
+            drainQueue()
+        }
+    }
+
+    private fun startTypesetting(folder: File, progress: TaskProgressWriter, options: TypesetOptions): Job {
+        val title = getString(when {
+            options.page != null -> R.string.typeset_page
+            options.rebuild != null -> R.string.typeset_again
+            else -> R.string.folder_typeset
+        })
         val job = serviceScope.launch {
             try {
-                val result = appContainer.folderTypesetter.prepare(folder) { page, total ->
+                val result = appContainer.folderTypesetter.prepare(folder, options) { page, total ->
                     progress.show(title, getString(R.string.typeset_progress, page, total), page, total)
                 }
-                when (result) {
-                    FolderTypesetResult.READY -> {
-                        appContainer.libraryPreferencesGateway.setTypesettingEnabled(folder, true)
-                        progress.complete(title, getString(R.string.typeset_done))
+                val prefs = appContainer.libraryPreferencesGateway
+                // A pending rebuild must respect a later explicit disable.
+                if (result.prepared > 0 && (options.rebuild == null || prefs.isTypesettingEnabled(folder))) {
+                    prefs.publishTypesetting(folder)
+                }
+                val errors = listOfNotNull(
+                    result.missing?.let { getString(R.string.typeset_missing_image, it) },
+                    result.failures.takeIf { it.isNotEmpty() }?.let {
+                        getString(R.string.typeset_failed_pages, it.joinToString(limit = 20))
                     }
-                    FolderTypesetResult.EMPTY -> progress.complete(title, getString(R.string.typeset_empty))
-                    FolderTypesetResult.NO_RESULT -> progress.fail(title, getString(R.string.typeset_no_result))
+                )
+                when {
+                    errors.isNotEmpty() -> progress.fail(title, errors.joinToString("\n"))
+                    result.prepared == 0 -> progress.complete(title, getString(R.string.typeset_empty))
+                    else -> progress.complete(title, getString(R.string.typeset_done))
                 }
             } catch (e: CancellationException) {
+                // Completed regions may already be on disk. Refresh views without enabling a new folder.
+                val prefs = appContainer.libraryPreferencesGateway
+                if (prefs.isTypesettingEnabled(folder)) prefs.publishTypesetting(folder)
                 throw e
             } catch (e: Exception) {
                 AppLogger.log("Typesetting", "Folder preparation failed", e)
@@ -327,12 +396,40 @@ class TranslationKeepAliveService : Service() {
     }
 
     private fun launchTranslation(descriptor: TranslationTaskDescriptor, progress: TaskProgressWriter, taskId: String): Job? {
+        val approval = descriptor.imageApproval
+        if (approval == null || (approval.imagePlans.isNotEmpty() &&
+                approval.sources.keys.toList() != descriptor.tasks.flatMap { it.imagePaths }.distinct()) ||
+            approval.copy(sources = emptyMap()) != ImageUploadApproval.capture(appContainer.settingsStore, descriptor,
+                appContainer.libraryPreferencesGateway)) {
+            progress.fail(getString(R.string.translation_keepalive_title), getString(R.string.queue_route_changed))
+            LibraryUiBridge.showToast(R.string.queue_route_changed)
+            return null
+        }
         val translationActionsCallback: (Boolean) -> Unit = { }
         val coordinator = applicationContext.appContainer.createFolderTranslationCoordinator(
             translationPipeline = applicationContext.appContainer.createTranslationPipeline(),
             ui = ServiceLibraryUiCallbacks(taskId),
             taskProgress = progress
         )
+        val gate = TranslationPause(descriptor.recovery) { isCurrentPause ->
+            coordinator.flushPendingProgress()
+            withContext(Dispatchers.Main.immediate) {
+                val run = translationQueue.state.value.active
+                if (isCurrentPause() && run?.taskId == taskId && run.phase == QueuePhase.PAUSING) {
+                    releaseLocalModelLease()
+                    releaseWakeLock()
+                    translationQueue.phase(taskId, QueuePhase.PAUSED)
+                    progress.status(getString(R.string.queue_paused))
+                }
+            }
+        }
+        pauseGate = gate
+        val evidence = translationQueue.state.value.active?.item?.languageEvidence
+        val outcomes = com.manga.translate.translation.TaskOutcomes()
+        progress.terminalDetail = { outcomes.describe(applicationContext, it) }
+        val taskScope = CoroutineScope(serviceScope.coroutineContext + gate + outcomes +
+            approval + (descriptor.retranslation ?: kotlin.coroutines.EmptyCoroutineContext) +
+            (evidence ?: kotlin.coroutines.EmptyCoroutineContext))
         val tasks = descriptor.toFolderTasks()
         if (tasks.isEmpty()) {
             progress.fail(
@@ -352,7 +449,7 @@ class TranslationKeepAliveService : Service() {
                     return null
                 }
                 coordinator.translateCollection(
-                    scope = serviceScope,
+                    scope = taskScope,
                     collectionFolder = collectionFolder,
                     tasks = tasks,
                     onTranslateEnabled = translationActionsCallback
@@ -360,7 +457,7 @@ class TranslationKeepAliveService : Service() {
             }
             TranslationTaskPersistence.MODE_BATCH -> {
                 coordinator.translateBatch(
-                    scope = serviceScope,
+                    scope = taskScope,
                     tasks = tasks,
                     onTranslateEnabled = translationActionsCallback
                 )
@@ -368,7 +465,7 @@ class TranslationKeepAliveService : Service() {
             else -> {
                 val first = tasks.first()
                 coordinator.translateFolder(
-                    scope = serviceScope,
+                    scope = taskScope,
                     folder = first.folder,
                     images = first.images,
                     force = first.force,
@@ -441,9 +538,6 @@ class TranslationKeepAliveService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "translation_keepalive"
-        private const val TRANSLATION_STOP_TIMEOUT_MS = 30_000L
-        private const val CANCEL_RESEND_INTERVAL_MS = 2_000L
-        private const val TRANSLATION_STOP_POLL_INTERVAL_MS = 250L
         private const val ALERT_CHANNEL_ID = "translation_alerts"
         private const val RESULT_CHANNEL_ID = "translation_results"
         private const val SUCCESS_RESULT_CHANNEL_ID = "translation_success_results"
@@ -464,6 +558,9 @@ class TranslationKeepAliveService : Service() {
         private const val EXTRA_TOTAL = "extra_total"
         private const val EXTRA_FAILED = "extra_failed"
         private const val ACTION_CANCEL_TRANSLATION = "com.manga.translate.action.CANCEL_TRANSLATION"
+        private const val ACTION_CONTINUE_QUEUE = "com.manga.translate.action.CONTINUE_QUEUE"
+        private const val ACTION_PAUSE = "com.manga.translate.action.PAUSE"
+        private const val ACTION_RESUME = "com.manga.translate.action.RESUME"
         private const val ACTION_START_TRANSLATION_TASK = "com.manga.translate.action.START_TRANSLATION_TASK"
         private const val ACTION_START_EXPORT_TASK = "com.manga.translate.action.START_EXPORT_TASK"
         private const val ACTION_UPDATE_EXPORT_TASK = "com.manga.translate.action.UPDATE_EXPORT_TASK"
@@ -475,56 +572,27 @@ class TranslationKeepAliveService : Service() {
          * is running; also safe while the app is in the foreground only — a
          * background start would throw and is swallowed and logged here.
          */
-        fun requestCancelTranslation(context: Context) {
+        fun requestCancelTranslation(context: Context, taskId: String? = GlobalTaskProgressStore.state.value.taskId) {
+            sendControl(context, ACTION_CANCEL_TRANSLATION, taskId)
+        }
+
+        internal fun pauseTranslation(context: Context, taskId: String, pause: Boolean) {
+            sendControl(context, if (pause) ACTION_PAUSE else ACTION_RESUME, taskId)
+        }
+
+        internal fun continueQueue(context: Context) = sendControl(context, ACTION_CONTINUE_QUEUE, null)
+
+        private fun sendControl(context: Context, command: String, taskId: String?) {
             runCatching {
                 context.startService(
                     Intent(context, TranslationKeepAliveService::class.java).apply {
-                        action = ACTION_CANCEL_TRANSLATION
-                        putExtra(EXTRA_TASK_ID, GlobalTaskProgressStore.state.value.taskId)
+                        action = command
+                        putExtra(EXTRA_TASK_ID, taskId)
                     }
                 )
             }.onFailure {
-                AppLogger.log("TranslationKeepAlive", "Failed to deliver translation cancel request", it)
+                AppLogger.log("TranslationKeepAlive", "Failed to deliver translation control", it)
             }
-        }
-
-        /**
-         * Cancels the active background translation task, if any, and suspends
-         * until the service has fully wound it down (the persisted task
-         * descriptor is cleared when the job completes). Callers that read or
-         * rewrite the whole library — e.g. app backup import/export — use this
-         * so they never race translation writes.
-         *
-         * The cancel request is re-sent periodically: between persisting the
-         * task descriptor and registering the cancellation handler there is a
-         * short window where a single request could be lost.
-         *
-         * @return false when a task was still running after [timeoutMs].
-         */
-        suspend fun awaitTranslationStopped(
-            context: Context,
-            timeoutMs: Long = TRANSLATION_STOP_TIMEOUT_MS
-        ): Boolean {
-            val persistence = TranslationTaskPersistence(context)
-            if (persistence.load() == null) {
-                // The service persists the descriptor as its very first step;
-                // one settle re-check closes the start-up race without delaying
-                // the normal path.
-                delay(TRANSLATION_STOP_POLL_INTERVAL_MS)
-                if (persistence.load() == null) return true
-            }
-            val deadline = SystemClock.elapsedRealtime() + timeoutMs
-            var lastCancelRequestAt = -CANCEL_RESEND_INTERVAL_MS
-            while (SystemClock.elapsedRealtime() < deadline) {
-                if (persistence.load() == null) return true
-                val now = SystemClock.elapsedRealtime()
-                if (now - lastCancelRequestAt >= CANCEL_RESEND_INTERVAL_MS) {
-                    requestCancelTranslation(context)
-                    lastCancelRequestAt = now
-                }
-                delay(TRANSLATION_STOP_POLL_INTERVAL_MS)
-            }
-            return persistence.load() == null
         }
 
         const val EXTRA_OPEN_LIBRARY_TAB = "extra_open_library_tab"

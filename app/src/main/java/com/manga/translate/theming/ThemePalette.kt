@@ -20,9 +20,9 @@ data class ThemePalette(
     val heroEnd: Int
 ) {
     val isDark: Boolean = ColorUtils.calculateLuminance(surface) < 0.42
-    val lightStatusBar: Boolean = ColorUtils.calculateLuminance(heroStart) > 0.5
+    val lightStatusBar: Boolean = ColorUtils.calculateLuminance(background) > 0.5
 
-    /** Text drawn on the solid selected main tab background. */
+    val onAccent: Int = readableOn(accent)
     val heroText: Int = readableOn(heroStart)
 
     companion object {

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ocr_path_local">Local PP-OCRv6. Only text is sent for translation.</string>
+    <string name="ocr_path_korean">Local Korean OCR. Only text is sent for translation.</string>
+    <string name="ocr_path_api">API OCR uploads images and may incur charges. Continue?</string>
+    <string name="ocr_path_supplement">Local OCR. Low-confidence regions may be uploaded for API OCR and incur charges. Continue?</string>
+    <string name="ocr_path_vl">Direct visual translation uploads images and may incur charges. Continue?</string>
+    <string name="ocr_path_no_vl">Choose a vision model with image input in Settings.</string>
+    <string name="ocr_path_no_api">For API OCR, select a model with image input and set the URL and key in Settings.</string>
+    <string name="ocr_path_unsupported">Local OCR cannot read Russian. Configure and enable API OCR in Settings or choose another language.</string>
+    <string name="ocr_path_alternative">Local OCR cannot read Russian. Enable API OCR or use the configured vision model.</string>
+    <string name="ocr_hint_change">Several bubbles look like %1$s. Use this source language next time? This task and existing translations stay unchanged. Retranslate manually to replace them.</string>
+    <string name="ocr_hint_cyrillic">Several bubbles use Cyrillic. Check the source language. It will not change automatically.</string>
+</resources>

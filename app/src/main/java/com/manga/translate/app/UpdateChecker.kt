@@ -69,6 +69,7 @@ object UpdateChecker {
     private const val CHANGELOG_KEY_DEFAULT = "changelog"
     private const val CHANGELOG_KEY_HANT = "changelog_hant"
     private const val CHANGELOG_KEY_EN = "changelog_en"
+    private const val CHANGELOG_KEY_PT_BR = "changelog_pt_br"
     private const val CHANGELOG_KEY_RU = "changelog_ru"
 
     private val TRADITIONAL_CHINESE_REGIONS = setOf("TW", "HK", "MO")
@@ -134,6 +135,7 @@ object UpdateChecker {
         val normalizedLanguage = locale.language.lowercase(Locale.ROOT)
         return when {
             normalizedLanguage == "en" -> "en"
+            normalizedLanguage == "pt" && locale.country.equals("BR", ignoreCase = true) -> "pt_br"
             normalizedLanguage == "ru" -> "ru"
             !normalizedLanguage.equals(Locale.CHINESE.language, ignoreCase = true) -> "zh_hans"
             isTraditionalChineseLocale(locale) -> "zh_hant"
@@ -141,7 +143,7 @@ object UpdateChecker {
         }
     }
 
-    private fun parseUpdateInfo(
+    internal fun parseUpdateInfo(
         body: String,
         includePreview: Boolean,
         languageKey: String
@@ -257,16 +259,13 @@ object UpdateChecker {
         return items
     }
 
-    /**
-     * Resolve changelog text by app UI language.
-     * Supported fields: changelog (zh-Hans default), changelog_hant, changelog_en, changelog_ru.
-     * Missing localized fields fall back to English, then Chinese default.
-     */
+    /** Missing localized fields fall back to English, then Simplified Chinese. */
     internal fun resolveLocalizedChangelog(json: JSONObject, languageKey: String): String {
         val preferredKey = when (languageKey) {
             "zh_hans" -> CHANGELOG_KEY_DEFAULT
             "zh_hant" -> CHANGELOG_KEY_HANT
             "en" -> CHANGELOG_KEY_EN
+            "pt_br" -> CHANGELOG_KEY_PT_BR
             "ru" -> CHANGELOG_KEY_RU
             else -> null // Unsupported language, will fall back to English
         }

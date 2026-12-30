@@ -1,0 +1,6 @@
+<resources>
+    <string name="backup_settings_summary">包含應用程式設定、AI 供應商設定及自訂字型。</string>
+    <string name="backup_include_keys">包含 API 金鑰（明文）</string>
+    <string name="backup_include_keys_hint">預設不含金鑰。更換裝置後須重新填寫。勾選後，取得備份的人都能使用你的金鑰。</string>
+    <string name="backup_import_security">請只匯入可信的備份。舊版或含金鑰的備份會取代本機設定及金鑰。無金鑰備份僅沿用供應商與網址均相符的金鑰。</string>
+</resources>

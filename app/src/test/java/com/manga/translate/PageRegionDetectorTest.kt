@@ -832,8 +832,7 @@ class PageRegionDetectorTest {
 
     @Test
     fun `text line spanning two overlapping bubbles rejoins them`() {
-        // Geometry from real_images/bubble_overlap_case.jpg, where the detector split one
-        // balloon into overlapping halves and the middle text line crossed both.
+        // The detector split one balloon into overlapping halves and the middle line crossed both.
         val leftHalf = BubbleDetection(
             rect = RectF(0f, 857.30f, 710.61f, 1139.42f),
             confidence = 0.81f,

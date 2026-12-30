@@ -21,12 +21,13 @@ def digest(data):
 
 
 def verify():
+    wrapper = ROOT / ("gradlew.bat" if sys.platform == "win32" else "gradlew")
     subprocess.run([
-        str(ROOT / "gradlew"), ":app:assembleDebug", ":app:assembleRelease",
+        str(wrapper), ":app:assembleDebug", ":app:assembleRelease",
         ":app:testDebugUnitTest", ":app:lint",
     ], cwd=ROOT, check=True)
     outputs = ROOT / "app/build/outputs"
-    metadata = json.loads((outputs / "apk/release/output-metadata.json").read_text())
+    metadata = json.loads((outputs / "apk/release/output-metadata.json").read_text(encoding="utf-8"))
     require(len(metadata["elements"]) == 1, "Expected one arm64 release APK")
     element = metadata["elements"][0]
     apk = outputs / "apk/release" / element["outputFile"]
@@ -35,8 +36,8 @@ def verify():
         require((reports / name).is_file() and (reports / name).stat().st_size > 0,
                 f"Missing R8 report: {name}")
     mapping = dict(re.findall(r"^([^ #\s].*?) -> ([^:]+):$",
-                              (reports / "mapping.txt").read_text(), re.MULTILINE))
-    seeds = (reports / "seeds.txt").read_text().splitlines()
+                              (reports / "mapping.txt").read_text(encoding="utf-8"), re.MULTILINE))
+    seeds = (reports / "seeds.txt").read_text(encoding="utf-8").splitlines()
     required = (
         "ai.onnxruntime.OrtEnvironment", "ai.onnxruntime.OrtSession",
         "ai.onnxruntime.OnnxTensor", "com.google.ai.edge.litert.CompiledModel",
@@ -56,7 +57,7 @@ def verify():
             require(name in seeds, f"Missing JNI retention rule: {name}")
     require(any(a.startswith("com.manga.translate.") and a != b for a, b in mapping.items()),
             "Application code was not obfuscated")
-    update = json.loads((ROOT / "update.json").read_text())
+    update = json.loads((ROOT / "update.json").read_text(encoding="utf-8"))
     require(all(element[k] == update[k] for k in ("versionCode", "versionName")),
             "APK version does not match update.json")
 

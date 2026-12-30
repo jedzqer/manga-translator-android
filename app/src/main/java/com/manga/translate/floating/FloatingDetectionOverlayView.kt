@@ -98,6 +98,12 @@ class FloatingDetectionOverlayView @JvmOverloads constructor(
     private var typefaceLoadJob: Job? = null
     private var cachedTypeface: Typeface? = null
     private var cachedTypefaceSignature: String? = null
+    internal var showOriginal = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     private var editMode = false
     private var createBubbleMode = false
     private var screenTapDetector: FloatingScreenTapDetector? = null
@@ -231,6 +237,7 @@ class FloatingDetectionOverlayView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (showOriginal && editMode) return true
         val handled = when {
             editMode -> handleEditTouch(event)
             screenTapDetector != null -> screenTapDetector?.onTouchEvent(event) == true
@@ -434,6 +441,7 @@ class FloatingDetectionOverlayView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        if (showOriginal) return
         updateScreenGeometry()
         val checkpoint = canvas.save()
         // Detection coordinates refer to the full display, not the inset overlay window.

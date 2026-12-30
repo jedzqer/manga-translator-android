@@ -90,7 +90,7 @@ internal class CustomRequestParamsDialog(
                     Toast.makeText(fragment.requireContext(), validationError, Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
-                settingsStore.saveCustomRequestParameters(parameters)
+                if (!fragment.saveSecurely { settingsStore.saveCustomRequestParameters(parameters) }) return@setOnClickListener
                 fragment.updateCustomRequestParamsButton(parameters)
                 Toast.makeText(
                     fragment.requireContext(),

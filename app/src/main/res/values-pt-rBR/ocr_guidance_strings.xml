@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ocr_path_local">PP-OCRv6 local. Apenas texto é enviado para tradução.</string>
+    <string name="ocr_path_korean">OCR coreano local. Apenas texto é enviado para tradução.</string>
+    <string name="ocr_path_api">O OCR por API envia imagens e pode gerar custos. Continuar?</string>
+    <string name="ocr_path_supplement">OCR local. Regiões de baixa confiança podem ser enviadas à API, gerando custos. Continuar?</string>
+    <string name="ocr_path_vl">A tradução visual direta envia imagens e pode gerar custos. Continuar?</string>
+    <string name="ocr_path_no_vl">Escolha um modelo visual que aceite imagens nas configurações.</string>
+    <string name="ocr_path_no_api">Para o OCR por API, escolha um modelo que aceite imagens e informe URL e chave nas configurações.</string>
+    <string name="ocr_path_unsupported">O OCR local não lê russo. Configure e ative o OCR por API ou escolha outro idioma.</string>
+    <string name="ocr_path_alternative">O OCR local não lê russo. Ative o OCR por API ou use o modelo visual configurado.</string>
+    <string name="ocr_hint_change">Vários balões parecem estar em %1$s. Usar esse idioma na próxima vez? A tarefa e as traduções atuais serão mantidas. Retraduza manualmente para substituí-las.</string>
+    <string name="ocr_hint_cyrillic">Vários balões usam o alfabeto cirílico. Confira o idioma de origem. Ele não será alterado automaticamente.</string>
+</resources>

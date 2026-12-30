@@ -2,9 +2,9 @@ package com.manga.translate.library
 
 import android.graphics.Bitmap
 import android.graphics.RectF
+import com.manga.translate.di.appContainer
 import com.manga.translate.model.BubbleTranslation
 import com.manga.translate.model.TranslationResult
-import com.manga.translate.storage.TranslationStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -12,6 +12,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
@@ -26,7 +27,7 @@ class ExportPageTest {
         image.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
 
-        val store = TranslationStore()
+        val store = RuntimeEnvironment.getApplication().appContainer.translationStore
         val bubble = BubbleTranslation.translated(1, RectF(6f, 90f, 60f, 124f), "跨页")
         store.save(previous, TranslationResult(previous.name, 100, 100, listOf(bubble)))
         val page = ExportPage(image, previous)

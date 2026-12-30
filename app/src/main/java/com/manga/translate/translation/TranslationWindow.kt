@@ -22,6 +22,7 @@ internal suspend fun <T> forEachPreparedPageWindow(
     var start = 0
     while (start < pages.size) {
         currentCoroutineContext().ensureActive()
+        translationUnit { } // Preserve the in-memory seam carry across a pause.
         val currentSize = resolveWindowSize?.invoke() ?: windowSize
         require(currentSize > 0)
         val end = minOf(start + currentSize, pages.size)

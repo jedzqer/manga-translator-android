@@ -1,0 +1,29 @@
+<resources>
+    <string name="queue_title">Fila de tradução</string>
+    <string name="queue_count">%1$s · %2$d</string>
+    <string name="status_folder">Pasta</string>
+    <string name="status_recover">Retomar</string>
+    <string name="queue_running">Em andamento</string>
+    <string name="queue_waiting">Aguardando</string>
+    <string name="queue_pausing">Pausando após os lotes atuais</string>
+    <string name="queue_paused">Em pausa</string>
+    <string name="queue_ack">Aguardando confirmação do erro</string>
+    <string name="queue_hold">Pausar fila após a tarefa atual</string>
+    <string name="queue_continue">Retomar fila</string>
+    <string name="queue_pause">Pausar tarefa atual</string>
+    <string name="queue_resume">Retomar tarefa atual</string>
+    <string name="queue_top">Mover para o início</string>
+    <string name="queue_remove">Remover da fila</string>
+    <string name="queue_clear">Limpar tarefas pendentes</string>
+    <string name="queue_retry">Tentar páginas com falha novamente</string>
+    <string name="queue_missing">Preencher lacunas</string>
+    <string name="queue_hint">Toque em uma tarefa para gerenciá-la. A fila é apagada quando o processo do app termina.</string>
+    <string name="queue_lifetime">A fila é apagada quando o processo do app termina.</string>
+    <string name="queue_empty">Fila vazia</string>
+    <string name="queue_recent">Tarefas recentes</string>
+    <string name="queue_queued">Adicionado à fila de tradução</string>
+    <string name="queue_route_changed">As configurações de envio de imagens mudaram. Envie a tarefa novamente para confirmar.</string>
+    <string name="queue_sources_changed">As imagens mudaram ou estão ilegíveis. Confira e reenvie a tarefa para autorizar o envio.\n%1$s</string>
+    <string name="backup_limit_exceeded">O limite é de 8 GiB descompactados e 100.000 entradas, incluindo pastas e manifestos. Salve as configurações separadamente. Exporte páginas traduzidas em lotes para leitura. Mantenha os originais e as traduções editáveis neste dispositivo.</string>
+    <string name="backup_conflicts">Imagens locais mantidas. Traduções ignoradas por imagens diferentes ou não verificáveis: %1$d.</string>
+</resources>

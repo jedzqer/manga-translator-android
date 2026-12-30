@@ -49,6 +49,10 @@ internal class FloatingEmptyBubbleCoordinator(
             settingsStore.saveFloatingTranslateApiSettings(floatingSettings.copy(useVlDirectTranslate = false))
             return@withContext FloatingEmptyBubbleOutcome(baseTranslation, requiresVlModel = true)
         }
+        coroutineContext[com.manga.translate.translation.ImageUploadApproval]?.let { approval ->
+            check(if (visualApi != null) approval.allows(visualApi)
+                else approval.allows(settingsStore.loadResolvedOcrApiSettings()))
+        }
         val updatedBubbles = if (visualApi != null) {
             val outcome = translateBubbleImages(
                 bitmap = bitmap,
@@ -97,10 +101,8 @@ internal class FloatingEmptyBubbleCoordinator(
         language: TranslationLanguage
     ): List<BubbleTranslation> = withContext(Dispatchers.Default) {
         val ocrSettings = settingsStore.loadOcrApiSettings()
-        val floatingLanguage = TranslationLanguage.resolveForOcr(
-            language,
-            ocrSettings.useLocalOcr
-        )
+        check(!ocrSettings.useLocalOcr || language.supportsLocalOcr())
+        val floatingLanguage = language
         val useLocalOcr = ocrSettings.useLocalOcr && floatingLanguage.supportsLocalOcr()
         bubbles.map { bubble ->
             val crop = cropBitmap(bitmap, bubble.rect)

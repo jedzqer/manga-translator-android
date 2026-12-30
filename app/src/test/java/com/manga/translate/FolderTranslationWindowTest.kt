@@ -94,8 +94,7 @@ class FolderTranslationWindowTest {
                 TranslationMetadata.MODE_STANDARD, "prompts/llm_prompts.json", TranslationLanguage.JA_TO_ZH
             )
             pipeline.saveResult(images.first(), existing)
-            val existingFile = container.translationStore.translationFileFor(images.first())
-            val existingBytes = existingFile.readBytes()
+            val saved = container.translationStore.savedPageSnapshot(images.first())
             val partial = existing.copy(imageName = images[3].name, bubbles = listOf(
                 com.manga.translate.model.BubbleTranslation(5, RectF(1f, 1f, 30f, 30f), "old", "preserved"),
                 com.manga.translate.model.BubbleTranslation.pending(6, RectF(40f, 40f, 90f, 90f), "pending")
@@ -150,13 +149,13 @@ class FolderTranslationWindowTest {
             assertEquals(mapOf("existing" to "保留"), container.glossaryStore.load(folder, targetKey))
             assertEquals(listOf("preserved", "translated:refill_source"),
                 container.translationStore.load(images[3])?.bubbles?.map { it.translatedText })
-            assertArrayEquals(existingBytes, existingFile.readBytes())
+            assertEquals(saved, container.translationStore.savedPageSnapshot(images.first()))
             images.forEach { assertNotNull(container.translationStore.load(it)) }
         } finally {
             scope.cancel()
             server.shutdown()
             container.libraryPreferencesGateway.clearFolderSettings(folder)
-            folder.deleteRecursively()
+            container.libraryRepository.deleteFolder(folder)
         }
     }
 
@@ -217,8 +216,7 @@ class FolderTranslationWindowTest {
                 TranslationMetadata.MODE_FULL_PAGE, "prompts/llm_prompts_FullTrans.json", TranslationLanguage.JA_TO_ZH
             )
             pipeline.saveResult(images.first(), existing)
-            val existingFile = container.translationStore.translationFileFor(images.first())
-            val existingBytes = existingFile.readBytes()
+            val saved = container.translationStore.savedPageSnapshot(images.first())
             val originalOcr = images.associateWith { container.ocrStore.ocrFileFor(it).readBytes() }
             container.glossaryStore.save(folder, mapOf("existing" to "保留"), targetKey)
             server.dispatcher = object : Dispatcher() {
@@ -240,7 +238,7 @@ class FolderTranslationWindowTest {
                             assertEquals(windowSize, translatedSources.size)
                             assertArrayEquals(originalOcr.getValue(images.last()), container.ocrStore.ocrFileFor(images.last()).readBytes())
                             for (image in images.subList(1, windowSize + 1)) {
-                                assertTrue("First window must be saved before the next request", container.translationStore.translationFileFor(image).exists())
+                                assertTrue("First window must be saved before the next request", container.translationStore.contains(image))
                             }
                         } else {
                             assertTrue(translatedSources.isEmpty())
@@ -300,7 +298,7 @@ class FolderTranslationWindowTest {
             assertEquals(firstWindowGlossaryRequests + 1, glossaryRequests)
             assertEquals(expectedGlossary(), container.glossaryStore.load(folder, targetKey))
             assertEquals(images.drop(1).map { it.name }.toSet(), container.extractStateStore.load(folder, targetKey))
-            assertArrayEquals(existingBytes, existingFile.readBytes())
+            assertEquals(saved, container.translationStore.savedPageSnapshot(images.first()))
             for (image in images) {
                 assertNotNull(container.translationStore.load(image))
             }
@@ -308,7 +306,7 @@ class FolderTranslationWindowTest {
             scope.cancel()
             server.shutdown()
             container.libraryPreferencesGateway.clearFolderSettings(folder)
-            folder.deleteRecursively()
+            container.libraryRepository.deleteFolder(folder)
         }
     }
 

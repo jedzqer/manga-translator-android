@@ -22,7 +22,7 @@ internal class SeamTypesetGeometry(
         return TypesetRegion(TypesetOverlays.region(rect, width, height),
             region.bubbleContour.mapIndexed { i, value ->
                 if (i % 2 == 0) pixelX(value) / width else pixelY(value) / height
-            })
+            }, allowFastFill = region.allowFastFill)
     }
 
     fun pageBounds(strip: RectF) = RectF(strip.left, (strip.top * height - origin) / span,

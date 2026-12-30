@@ -275,8 +275,9 @@ data class TranslationResult(
     }
 }
 
-fun TranslationResult.deriveStatus(): PageTranslationStatus {
-    if (bubbles.isEmpty()) return PageTranslationStatus.SUCCESS
+internal data class BubbleCounts(val translated: Int, val pending: Int)
+
+internal fun TranslationResult.bubbleCounts(): BubbleCounts {
     val statusBubbles = if (
         metadata.mode == TranslationMetadata.MODE_STANDARD ||
         metadata.mode == TranslationMetadata.MODE_FULL_PAGE
@@ -289,11 +290,14 @@ fun TranslationResult.deriveStatus(): PageTranslationStatus {
     } else {
         bubbles
     }
-    if (statusBubbles.isEmpty()) return PageTranslationStatus.SUCCESS
     val translated = statusBubbles.count {
         it.translationState == BubbleTranslationState.TRANSLATED && it.translatedText.isNotBlank()
     }
-    return if (translated == statusBubbles.size) {
+    return BubbleCounts(translated, statusBubbles.size - translated)
+}
+
+fun TranslationResult.deriveStatus(): PageTranslationStatus {
+    return if (bubbleCounts().pending == 0) {
         PageTranslationStatus.SUCCESS
     } else {
         PageTranslationStatus.PARTIAL

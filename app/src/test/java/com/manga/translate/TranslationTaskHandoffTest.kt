@@ -7,6 +7,8 @@ import android.content.Intent
 import android.os.Parcel
 import androidx.test.core.app.ApplicationProvider
 import com.manga.translate.background.PendingTranslationTasks
+import com.manga.translate.background.QueueResult
+import com.manga.translate.background.translationQueue
 import com.manga.translate.background.TranslationKeepAliveService
 import com.manga.translate.model.TranslationLanguage
 import com.manga.translate.platform.GlobalTaskProgressStore
@@ -181,6 +183,40 @@ class TranslationTaskHandoffTest {
         assertFalse(terminal.running)
         writer.show("Translation", "Late OCR")
         assertEquals(terminal, GlobalTaskProgressStore.state.value)
+    }
+
+    @Test fun failedValidationHandsOffToNextItemThenReturnsToExport() {
+        val context = CapturingContext()
+        val controller = org.robolectric.Robolectric.buildService(TranslationKeepAliveService::class.java).create()
+        val first = TranslationTaskDescriptor("single", tasks = emptyList())
+        val folder = java.io.File(context.cacheDir, "queue-typeset").apply { mkdirs() }
+        val second = com.manga.translate.storage.TranslationTaskPersistence.forTypesetting(folder)
+        try {
+            val export = TranslationKeepAliveService.startExportTask(context, "Export", "Export", "Page 1")
+            controller.get().onStartCommand(requireNotNull(context.startedIntent), 0, 1)
+            TranslationKeepAliveService.startTranslationTask(context, first)
+            controller.get().onStartCommand(requireNotNull(context.startedIntent), 0, 2)
+            val active = requireNotNull(translationQueue.state.value.active)
+            assertNotEquals(active.item.id, active.taskId)
+            TranslationKeepAliveService.startTranslationTask(context, second)
+            controller.get().onStartCommand(requireNotNull(context.startedIntent), 0, 3)
+            assertSame(second, translationQueue.state.value.waiting.single().descriptor)
+            val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10)
+            while (translationQueue.state.value.active != null && System.nanoTime() < deadline) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                Thread.sleep(5)
+            }
+            assertEquals(export, GlobalTaskProgressStore.state.value.taskId)
+            val history = translationQueue.state.value.history
+            assertSame(second, history.first().first.descriptor)
+            assertEquals(QueueResult.DONE, history.first().second)
+            assertEquals(QueueResult.FAILED, history[1].second)
+            assertFalse(GlobalTaskProgressStore.state.value.running)
+        } finally {
+            controller.destroy()
+            translationQueue.clearWaiting()
+            folder.delete()
+        }
     }
 
     private class CapturingContext(private val fail: Boolean = false) :

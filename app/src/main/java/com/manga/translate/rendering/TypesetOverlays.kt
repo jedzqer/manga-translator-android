@@ -23,9 +23,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+internal enum class TypesetStrategy(val cacheKey: String) {
+    SMART("smart-ink3"), FAST("fast1-ink3"), ORIGINAL("original1")
+}
+
 /** Source-image coordinates are normalized to the whole page, including for webtoon segments. */
 internal class TypesetOverlays(private val context: Context) {
-    class Patch(val bitmap: Bitmap?, val bounds: RectF, val ink: TypesetInk?) {
+    class Patch(val bitmap: Bitmap?, val bounds: RectF, val ink: TypesetInk?, val keepOriginal: Boolean = false) {
         fun draw(canvas: Canvas, page: RectF) {
             bitmap ?: return
             val dst = RectF(page.left + bounds.left * page.width(), page.top + bounds.top * page.height(),
@@ -40,12 +44,12 @@ internal class TypesetOverlays(private val context: Context) {
     private val preparation = Mutex()
     private var model: ComicTextMask? = null
 
-    suspend fun patch(file: File, region: TypesetRegion): Patch? = withContext(Dispatchers.IO) {
+    suspend fun patch(file: File, region: TypesetRegion, rebuild: TypesetStrategy? = null): Patch? = withContext(Dispatchers.IO) {
         preparation.withLock {
             val seam = region.seam
-            if (seam != null) return@withLock seamPatch(file, region, seam)
+            if (seam != null) return@withLock seamPatch(file, region, seam, rebuild)
             val size = requireNotNull(PipelineBitmapDecoder.readImageSize(file))
-            load(fileIdentity(file), size.width, size.height, region) { pixels ->
+            load(fileIdentity(file), size.width, size.height, region, rebuild) { pixels ->
                 PipelineBitmapDecoder.openCropSource(file)?.use { it.decodeRegion(pixels, 1024) }
             }
         }
@@ -53,7 +57,7 @@ internal class TypesetOverlays(private val context: Context) {
 
     private fun fileIdentity(file: File) = listOf(file.absolutePath, file.length(), file.lastModified()).joinToString("|")
 
-    private suspend fun seamPatch(file: File, region: TypesetRegion, seam: TypesetSeam): Patch? {
+    private suspend fun seamPatch(file: File, region: TypesetRegion, seam: TypesetSeam, rebuild: TypesetStrategy?): Patch? {
         val upper = if (seam.onLowerPage) seam.neighbor else file
         val lower = if (seam.onLowerPage) file else seam.neighbor
         val identity = "seam1|${fileIdentity(upper)}|${fileIdentity(lower)}"
@@ -62,8 +66,8 @@ internal class TypesetOverlays(private val context: Context) {
                 val strip = StitchedBitmapCropSource(top, bottom)
                 val geometry = SeamTypesetGeometry(top.width, top.height, strip.height, bottom.width, bottom.height, seam.onLowerPage)
                 val target = geometry.stripRegion(region)
-                val patch = load(identity, strip.width, strip.height, target) { strip.decodeRegion(it, 1024) } ?: return null
-                return Patch(patch.bitmap, geometry.pageBounds(patch.bounds), patch.ink)
+                val patch = load(identity, strip.width, strip.height, target, rebuild) { strip.decodeRegion(it, 1024) } ?: return null
+                return Patch(patch.bitmap, geometry.pageBounds(patch.bounds), patch.ink, patch.keepOriginal)
             }
         }
         return null
@@ -77,7 +81,7 @@ internal class TypesetOverlays(private val context: Context) {
     }
 
     private suspend fun load(identity: String, width: Int, height: Int, region: TypesetRegion,
-                             decode: suspend (RectF) -> Bitmap?): Patch? {
+                             rebuild: TypesetStrategy?, decode: suspend (RectF) -> Bitmap?): Patch? {
         val bounds = RectF(region.bounds)
         if (!bounds.intersect(0f, 0f, 1f, 1f)) return null
         val contour = region.bubbleContour
@@ -90,9 +94,19 @@ internal class TypesetOverlays(private val context: Context) {
             intersect(0f, 0f, width.toFloat(), height.toFloat())
         }
         val destination = region(contextPixels, width, height)
-        val cached = cacheFile(listOf("ink3", identity, pixels.left, pixels.top, pixels.right, pixels.bottom, contour)
-            .joinToString("|"), "patch")
-        readCache(cached, destination)?.let { return it }
+        val geometry = listOf(identity, pixels.left, pixels.top, pixels.right, pixels.bottom, contour).joinToString("|")
+        // One active strategy per geometry. Keep the versioned strategy key and its payload in
+        // the same atomic record so readers cannot observe an incomplete switch after a failure.
+        val cached = cacheFile("active1|${region.allowFastFill}|$geometry", "patch")
+        if (rebuild == null) {
+            readCache(cached, destination)?.let { return it }
+            readCache(cacheFile("ink3|$geometry", "patch"), destination, legacy = true)?.let { return it }
+        }
+        val strategy = rebuild ?: TypesetStrategy.SMART
+        if (strategy == TypesetStrategy.ORIGINAL) {
+            writeCache(cached) { it.writeUTF(strategy.cacheKey) }
+            return Patch(null, destination, null, keepOriginal = true)
+        }
         val crop = requireNotNull(decode(contextPixels))
         val patch = try {
             fun x(value: Float) = (value - contextPixels.left) * crop.width / contextPixels.width()
@@ -104,29 +118,40 @@ internal class TypesetOverlays(private val context: Context) {
             val polygon = contour.mapIndexed { i, point ->
                 if (i % 2 == 0) x(point * width) else y(point * height)
             }
-            plainWhiteBubbleOverlay(crop, polygon, destination)
+            plainWhiteBubbleOverlay(crop, polygon, destination, strategy == TypesetStrategy.FAST && region.allowFastFill)
                 ?: context.appContainer.localModelMemoryManager.acquire("Typesetting").use {
                     repair(crop, target, polygon, destination)
                 }
         } finally {
             crop.recycle()
         } ?: return null
-        writeCache(cached) { output ->
-            output.writeBoolean(patch.ink != null)
-            patch.ink?.let { ink ->
-                output.writeInt(ink.fill)
-                output.writeInt(ink.outline)
+        try {
+            writeCache(cached) { output ->
+                output.writeUTF(strategy.cacheKey)
+                output.writeBoolean(patch.ink != null)
+                patch.ink?.let { ink ->
+                    output.writeInt(ink.fill)
+                    output.writeInt(ink.outline)
+                }
+                output.writeBoolean(patch.bitmap != null)
+                patch.bitmap?.let { check(it.compress(Bitmap.CompressFormat.PNG, 100, output)) }
             }
-            output.writeBoolean(patch.bitmap != null)
-            patch.bitmap?.let { check(it.compress(Bitmap.CompressFormat.PNG, 100, output)) }
+        } catch (e: Exception) {
+            patch.bitmap?.recycle()
+            throw e
         }
         return patch
     }
 
-    private fun readCache(cached: File, bounds: RectF): Patch? {
+    private fun readCache(cached: File, bounds: RectF, legacy: Boolean = false): Patch? {
         if (!cached.isFile) return null
         return try {
             DataInputStream(cached.inputStream().buffered()).use { input ->
+                if (!legacy) {
+                    val key = input.readUTF()
+                    val strategy = TypesetStrategy.entries.find { it.cacheKey == key } ?: return null
+                    if (strategy == TypesetStrategy.ORIGINAL) return Patch(null, bounds, null, keepOriginal = true)
+                }
                 val ink = if (input.readBoolean()) TypesetInk(input.readInt(), input.readInt()) else null
                 if (input.readBoolean()) {
                     BitmapFactory.decodeStream(input)?.let { Patch(it, bounds, ink) }
@@ -145,7 +170,7 @@ internal class TypesetOverlays(private val context: Context) {
         val temp = File.createTempFile(cached.name, ".tmp", directory)
         try {
             DataOutputStream(temp.outputStream().buffered()).use(write)
-            check(temp.renameTo(cached))
+            com.manga.translate.storage.replaceFileAtomically(temp, cached)
         } finally {
             temp.delete()
         }

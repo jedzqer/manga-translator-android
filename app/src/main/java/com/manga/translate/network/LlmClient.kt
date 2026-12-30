@@ -8,10 +8,14 @@ import com.manga.translate.model.TranslationLanguage
 import com.manga.translate.platform.AppLogger
 import com.manga.translate.platform.RequestPerfTrace
 import com.manga.translate.settings.ApiSettings
+import com.manga.translate.settings.destinationLabel
+import com.manga.translate.settings.FallbackRole
 import com.manga.translate.settings.ModelContextSettings
 import com.manga.translate.settings.OCR_PROVIDER_ID
 import com.manga.translate.settings.OcrApiSettings
 import com.manga.translate.translation.FullTranslationSynopsis
+import com.manga.translate.translation.ImageUploadApproval
+import com.manga.translate.translation.TaskOutcomes
 import com.manga.translate.translation.TextBudgetUnit
 import com.manga.translate.translation.TextBatchPlan
 import com.manga.translate.translation.Utf8TextTokenEstimator
@@ -179,6 +183,35 @@ class LlmClient(
             estimatedContentTokens, calibration?.estimator ?: Utf8TextTokenEstimator)
         val timeout = requestTimeoutMs ?: RequestTimeoutPolicy.callTimeoutMs(settingsStore.timeoutMs(settings), units.size)
         val policy = retryHandler.buildRetryPolicy(retryCount, settingsStore.retries(settings))
+        val route = currentCoroutineContext()[LibraryTextRouting]
+        val alternatives = if (route == null || policy.maxAttempts < 2) emptyList() else {
+            val catalog = settingsStore.aiCatalog.existing()
+            if (catalog == null || catalog.find(settings)?.id != catalog.main) emptyList() else
+                settingsStore.textFallback.selected(catalog).mapNotNull { model ->
+                    val api = catalog.api(model.id)?.copy(translationStyle = settings.translationStyle)
+                        ?: return@mapNotNull null
+                    try {
+                        val parameters = payloadBuilder.requestParameters(api)
+                        val limits = settingsStore.loadModelContextSettings(api)
+                        val base = payloadBuilder.buildPayload(api, api.modelName.trim(), promptAsset,
+                            api.apiFormat, "", glossaryProcessingEnabled, parameters, outputContract)
+                        val plan = BudgetedTextTemplate(base, parameters.protocol, limits, estimatedContentTokens)
+                        val providerTimeout = settingsStore.timeoutMs(api)
+                        model to { batch: List<TextBudgetUnit> ->
+                            val body = plan.payload(buildUser(batch))
+                            if (plan.check(body, batch.size == 1, minimumOutput(batch)) is TextBatchPlan.Ready)
+                                ModelAttempt(api, RequestTimeoutPolicy.callTimeoutMs(providerTimeout, batch.size),
+                                    body, parameters.protocol, null)
+                            else null
+                        }
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (_: Exception) {
+                        AppLogger.log("LlmClient", "Skipped invalid fallback configuration")
+                        null
+                    }
+                }
+        }
         val context = currentCoroutineContext()[RequestBudgetContext] ?: RequestBudgetContext()
         val deadline = context.getOrStart(timeout, policy.maxAttempts)
         val attempts = currentCoroutineContext()[TextAttemptBudget] ?: TextAttemptBudget(
@@ -188,10 +221,26 @@ class LlmClient(
                 executeBudgetedText(units, template, buildUser,
                     send = { payload, batch ->
                         var parsed: T? = null
+                        val candidates = alternatives.iterator()
+                        fun nextFallback(): ModelAttempt? {
+                            while (candidates.hasNext()) {
+                                val (model, prepare) = candidates.next()
+                                val live = settingsStore.aiCatalog.existing() ?: return null
+                                if (live.api(live.main) != settings.copy(translationStyle = null)) return null
+                                if (model !in settingsStore.textFallback.selected(live)) continue
+                                val candidate = prepare(batch) ?: continue
+                                if (live.api(model.id) != candidate.settings.copy(translationStyle = null)) continue
+                                return candidate
+                            }
+                            return null
+                        }
                         executeRequestWithRetry("text:$promptAsset", promptAsset, settings, timeout,
                             policy.maxAttempts, "response", { payload },
                             validateContent = { parsed = parse(it, batch) }, retryPolicyOverride = policy,
-                            protocol = requestParameters.protocol, textCalibration = calibration)
+                            protocol = requestParameters.protocol, textCalibration = calibration,
+                            fallback = ::nextFallback, onValidated = { api ->
+                                if (route != null) batch.forEach { route.formats[it.sourceId] = api.apiFormat }
+                            })
                             ?: throw LlmResponseException(LlmErrorCode.EmptyResponse,
                                 appContext.getString(R.string.model_response_empty_content))
                         requireNotNull(parsed)
@@ -232,11 +281,48 @@ class LlmClient(
             }
         }
 
+    private fun reportFallback(api: ApiSettings, attempt: Int, retries: Int) {
+        val label = api.destinationLabel()
+        AppLogger.log("LlmClient", "Fallback attempt $attempt/$retries: $label")
+        if (settingsStore.textFallback.lastAttempt != label) {
+            settingsStore.textFallback.lastAttempt = label
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.widget.Toast.makeText(appContext, appContext.getString(R.string.fallback_attempt, label),
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /** Resolve from the same catalog that supplied the confirmed route. Recheck on every retry. */
+    private suspend fun imageAlternatives(role: FallbackRole, primary: ApiSettings): () -> ApiSettings? {
+        val approval = currentCoroutineContext()[ImageUploadApproval] ?: return { null }
+        val plan = approval.imagePlans.singleOrNull { it.role == role }
+        if (plan == null || plan.fingerprints.isEmpty()) return { null }
+        val store = settingsStore.textFallback
+        val initial = settingsStore.aiCatalog.load()
+        val queue = plan.resolve(initial, store, primary).iterator()
+        return next@{
+            if (!queue.hasNext()) return@next null
+            val api = queue.next()
+            val live = settingsStore.aiCatalog.load()
+            if (role == FallbackRole.OCR && !approval.allowsUpload(settingsStore.loadResolvedOcrApiSettings())) {
+                return@next null
+            }
+            if (api !in plan.resolve(live, store, primary)) return@next null
+            api.copy(translationStyle = primary.translationStyle)
+        }
+    }
+
     private suspend fun recognizeWithModel(ocrSettings: OcrApiSettings, image: Bitmap,
         requestedIds: List<Int>? = null): String? {
+        // Region refills and supplemental OCR resolve settings again after page preparation.
+        if (currentCoroutineContext()[ImageUploadApproval]?.allowsUpload(ocrSettings) == false) {
+            throw LlmRequestException(LlmErrorCode.MissingApiSettings, appContext.getString(R.string.queue_route_changed))
+        }
         val api = ApiSettings(ocrSettings.apiUrl, ocrSettings.apiKey, ocrSettings.modelName, ocrSettings.format, ocrSettings.providerId)
-        val endpoint = EndpointBuilder.buildEndpoint(api, api.modelName)
-        val request = httpTransport.buildJsonPostRequest(endpoint,
+        val usage = currentCoroutineContext()[PageImageUsage]
+        val next = imageAlternatives(FallbackRole.OCR, api)
+        val primaryRequest = httpTransport.buildJsonPostRequest(EndpointBuilder.buildEndpoint(api, api.modelName),
             payloadBuilder.buildImageOcrPayload(ocrSettings, image, requestedIds), api)
         val timeoutMs = ocrSettings.timeoutSeconds * 1000
         var lastErrorCode: String? = null
@@ -250,11 +336,22 @@ class LlmClient(
             lastErrorCode = null
             lastErrorBody = null
             var retryAfter: String? = null
+            val active = if (attempt == 1) api else next() ?: api
+            val activeTimeout = if (active === api) timeoutMs else settingsStore.timeoutMs(active)
+            val endpoint = EndpointBuilder.buildEndpoint(active, active.modelName)
+            val request = if (active === api) primaryRequest else {
+                val target = ocrSettings.copy(apiUrl = active.apiUrl, apiKey = active.apiKey,
+                    format = active.apiFormat, modelName = active.modelName, providerId = active.providerId)
+                val payload = payloadBuilder.buildImageOcrPayload(target, image, requestedIds)
+                reportFallback(active, attempt, retryPolicy.maxAttempts)
+                httpTransport.buildJsonPostRequest(endpoint, payload, active)
+            }
             val result = try {
                 ocrConcurrencyLimiter.withPermit(ocrSettings.apiOcrConcurrencyLimit) {
                     httpTransport.executeRequest(
                         request = request,
-                        timeoutMs = budget.attemptTimeoutMs(timeoutMs)
+                        timeoutMs = budget.attemptTimeoutMs(activeTimeout),
+                        pinDestination = active !== api || usage != null || currentCoroutineContext()[ImageUploadApproval] != null
                     ) { response ->
                         val code = response.code
                         retryAfter = response.header("Retry-After")
@@ -269,9 +366,9 @@ class LlmClient(
                             null
                         } else {
                             val ocrContent = responseParser
-                                .parseResponseContent(body, ocrSettings.format)?.trim()
+                                .parseResponseContent(body, active.apiFormat)?.trim()
                             if (ocrContent != null &&
-                                responseParser.isTruncatedResponse(body, ocrSettings.format)
+                                responseParser.isTruncatedResponse(body, active.apiFormat)
                             ) {
                                 // 截断的 OCR 文本不完整，不能静默当正常结果使用。
                                 AppLogger.log(
@@ -295,7 +392,11 @@ class LlmClient(
             }
             if (result != null || !retryHandler.canRetry(attempt, retryPolicy, lastErrorCode, lastErrorBody) ||
                 !retryHandler.backoffBeforeRetry(attempt, retryPolicy, lastErrorCode, retryAfter, budget)) {
-                if (result != null) return result
+                if (result != null) {
+                    if (active !== api) currentCoroutineContext()[TaskOutcomes]?.used(active.destinationLabel())
+                    usage?.record(active, active !== api)
+                    return result
+                }
                 if (lastErrorCode != null) {
                     AppLogger.log(
                         "LlmClient",
@@ -461,8 +562,19 @@ class LlmClient(
     ): String? {
         val settings = apiSettings ?: settingsStore.load()
         if (!settings.isValid()) return null
-        val selectedModel = settings.modelName.trim()
+        val approval = currentCoroutineContext()[ImageUploadApproval]
+        if (approval != null && !approval.allows(settings)) {
+            throw LlmRequestException(LlmErrorCode.MissingApiSettings, appContext.getString(R.string.queue_route_changed))
+        }
+        val usage = currentCoroutineContext()[PageImageUsage]
+        val next = imageAlternatives(FallbackRole.VL, settings)
         val requestParameters = payloadBuilder.requestParameters(settings)
+        fun build(api: ApiSettings, parameters: PayloadBuilder.RequestParameters) =
+            payloadBuilder.buildImageTranslationPayload(
+                settings = api, modelName = api.modelName.trim(), imageBase64 = imageBase64,
+                promptAsset = promptAsset, glossary = glossary, glossaryProcessingEnabled = glossaryProcessingEnabled,
+                apiFormat = api.apiFormat, requestedIds = requestedIds, imagesBase64 = imagesBase64, parameters = parameters
+            )
         return executeRequestWithRetry(
             operation = "image:$promptAsset",
             promptAsset = promptAsset,
@@ -470,23 +582,18 @@ class LlmClient(
             requestTimeoutMs = requestTimeoutMs,
             retryCount = retryCount,
             contentLogLabel = "image response",
-            buildPayload = {
-                payloadBuilder.buildImageTranslationPayload(
-                    settings = settings,
-                    modelName = selectedModel,
-                    imageBase64 = imageBase64,
-                    promptAsset = promptAsset,
-                    glossary = glossary,
-                    glossaryProcessingEnabled = glossaryProcessingEnabled,
-                    apiFormat = settings.apiFormat,
-                    requestedIds = requestedIds,
-                    imagesBase64 = imagesBase64,
-                    parameters = requestParameters
-                )
-            },
+            buildPayload = { build(settings, requestParameters) },
             sanitizePayloadForLog = { payloadBuilder.sanitizeModelIoForLog(it) },
             validateContent = validateContent,
-            protocol = requestParameters.protocol
+            protocol = requestParameters.protocol,
+            fallback = {
+                next()?.let { api ->
+                    val parameters = payloadBuilder.requestParameters(api)
+                    val timeout = RequestTimeoutPolicy.callTimeoutMs(settingsStore.timeoutMs(api), imagesBase64.size)
+                    ModelAttempt(api, timeout, build(api, parameters), parameters.protocol, null)
+                }
+            },
+            onValidated = { usage?.record(it, it !== settings) }
         )
     }
 
@@ -516,7 +623,9 @@ class LlmClient(
         validateContent: ((String) -> Unit)? = null,
         retryPolicyOverride: RetryPolicy? = null,
         protocol: RequestProtocolCapabilities,
-        textCalibration: TextUsageCalibration.Session? = null
+        textCalibration: TextUsageCalibration.Session? = null,
+        fallback: (() -> ModelAttempt?)? = null,
+        onValidated: ((ApiSettings) -> Unit)? = null
     ): String? {
         val callTimeoutMs = RequestTimeoutPolicy.callTimeoutMs(requestTimeoutMs ?: settingsStore.timeoutMs(settings))
         val retryPolicy = retryPolicyOverride ?: retryHandler.buildRetryPolicy(retryCount, settingsStore.retries(settings))
@@ -524,7 +633,8 @@ class LlmClient(
             .getOrStart(callTimeoutMs, retryPolicy.maxAttempts)
         return budget.run {
             executeRequestAttempts(operation, promptAsset, settings, callTimeoutMs, retryPolicy,
-                contentLogLabel, buildPayload, sanitizePayloadForLog, budget, validateContent, protocol, textCalibration)
+                contentLogLabel, buildPayload, sanitizePayloadForLog, budget, validateContent, protocol, textCalibration,
+                fallback, onValidated)
         }
     }
 
@@ -540,22 +650,12 @@ class LlmClient(
         budget: RequestTimeoutBudget,
         validateContent: ((String) -> Unit)?,
         protocol: RequestProtocolCapabilities,
-        textCalibration: TextUsageCalibration.Session?
+        textCalibration: TextUsageCalibration.Session?,
+        fallback: (() -> ModelAttempt?)?,
+        onValidated: ((ApiSettings) -> Unit)?
     ): String? {
-        val selectedModel = settings.modelName.trim()
-        val endpoint = EndpointBuilder.buildEndpoint(settings, selectedModel)
-        val payload = buildPayload()
-        val sanitizeForLog: (JSONObject) -> String = sanitizePayloadForLog ?: { it.toString() }
+        val primary = ModelAttempt(settings, timeoutMs, buildPayload(), protocol, textCalibration)
         val logModelIo = settingsStore.loadModelIoLogging()
-        if (logModelIo) {
-            AppLogger.log("LlmClient", "Model input ($promptAsset): ${sanitizeForLog(payload)}")
-            AppLogger.log("LlmClient", "Selected model: $selectedModel")
-        }
-        val request = httpTransport.buildJsonPostRequest(endpoint, payload, settings)
-        val observeInput = textCalibration?.let { calibration ->
-            val estimatedBytes = Utf8TextTokenEstimator.estimate(payload.toString())
-            if (estimatedBytes == request.body?.contentLength()) calibration.observer(estimatedBytes) else null
-        }
         val retries = retryPolicy.maxAttempts
         var lastErrorCode: String? = null
         var lastErrorBody: String? = null
@@ -572,8 +672,23 @@ class LlmClient(
             lastResponseException = null
             var retryAfter: String? = null
             var inputUsage: TextInputUsage? = null
-            val attemptTimeoutMs = budget.attemptTimeoutMs(timeoutMs)
+            val active = if (attempt == 1) primary else fallback?.invoke() ?: primary
+            val api = active.settings
+            val endpoint = EndpointBuilder.buildEndpoint(api, api.modelName.trim())
+            val payload = active.payload
+            val protocol = active.protocol
+            val request = httpTransport.buildJsonPostRequest(endpoint, payload, api)
+            val observeInput = active.calibration?.let { calibration ->
+                val estimatedBytes = Utf8TextTokenEstimator.estimate(payload.toString())
+                if (estimatedBytes == request.body?.contentLength()) calibration.observer(estimatedBytes) else null
+            }
+            val attemptTimeoutMs = budget.attemptTimeoutMs(active.timeoutMs)
             currentCoroutineContext()[TextAttemptBudget]?.consume()
+            if (active !== primary) reportFallback(api, attempt, retries)
+            if (logModelIo && (attempt == 1 || fallback != null)) {
+                AppLogger.log("LlmClient", "Model input ($promptAsset): ${sanitizePayloadForLog?.invoke(payload) ?: payload}")
+                AppLogger.log("LlmClient", "Selected model: ${api.modelName}")
+            }
             requestTrace.beginAttempt()
             val result = try {
                 httpTransport.executeRequest(
@@ -581,7 +696,9 @@ class LlmClient(
                     timeoutMs = attemptTimeoutMs,
                     // Uploading the request body must respect the configured request
                     // timeout instead of a fixed short cap.
-                    writeTimeoutMs = attemptTimeoutMs
+                    writeTimeoutMs = attemptTimeoutMs,
+                    pinDestination = active !== primary || retries == 1 || currentCoroutineContext()[PageImageUsage] != null ||
+                        currentCoroutineContext()[ImageUploadApproval] != null || currentCoroutineContext()[LibraryTextRouting] != null
                 ) { response ->
                     val code = response.code
                     requestTrace.recordStatus(code.toString())
@@ -625,7 +742,7 @@ class LlmClient(
                             lastResponseException = LlmResponseException(
                                 errorCode = LlmErrorCode.ResponseTruncated,
                                 responseContent = appContext.getString(R.string.model_response_truncated),
-                                cause = outputTokens?.let { TruncatedTokenUsage(it, reasoningTokens) }
+                                cause = outputTokens?.takeIf { active === primary }?.let { TruncatedTokenUsage(it, reasoningTokens) }
                             )
                         } else if (content == null) {
                             AppLogger.log(
@@ -689,6 +806,8 @@ class LlmClient(
             if (result != null || !retryHandler.canRetry(attempt, retryPolicy, lastErrorCode, lastErrorBody) ||
                 !retryHandler.backoffBeforeRetry(attempt, retryPolicy, lastErrorCode, retryAfter, budget)) {
                 if (result != null) {
+                    if (active !== primary) currentCoroutineContext()[TaskOutcomes]?.used(api.destinationLabel())
+                    onValidated?.invoke(api)
                     inputUsage?.let { observeInput?.invoke(it) }
                     requestTrace.logSummary(if (validateContent != null) "validated_response" else "response_received")
                     return result
@@ -738,7 +857,8 @@ class LlmClient(
             val result = try {
                 httpTransport.executeRequest(
                     request = httpTransport.buildModelListRequest(endpoint, apiKey, apiFormat),
-                    timeoutMs = attemptTimeoutMs
+                    timeoutMs = attemptTimeoutMs,
+                    pinDestination = retries == 1
                 ) { response ->
                     val code = response.code
                     retryAfter = response.header("Retry-After")

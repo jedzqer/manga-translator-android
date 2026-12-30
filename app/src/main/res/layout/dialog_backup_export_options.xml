@@ -43,7 +43,22 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/backup_include_settings_hint"
+            android:text="@string/backup_settings_summary"
+            android:textAppearance="@style/Widget.MangaTranslator.BodyMuted" />
+
+        <androidx.appcompat.widget.AppCompatCheckBox
+            android:id="@+id/backup_include_keys"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:minHeight="48dp"
+            android:text="@string/backup_include_keys"
+            android:textColor="?attr/dialogTextColor" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/backup_include_keys_hint"
             android:textAppearance="@style/Widget.MangaTranslator.BodyMuted" />
     </LinearLayout>
 </ScrollView>

@@ -50,6 +50,9 @@ import com.manga.translate.model.FloatingBallGestureAction
 import com.manga.translate.model.TranslationLanguage
 import com.manga.translate.model.TranslationResult
 import com.manga.translate.model.textOrThrow
+import com.manga.translate.ocr.OcrCapabilities
+import com.manga.translate.ocr.OcrRoute
+import com.manga.translate.ocr.languageHint
 import com.manga.translate.network.LlmErrorCode
 import com.manga.translate.network.LlmRequestException
 import com.manga.translate.network.LlmResponseException
@@ -59,6 +62,7 @@ import com.manga.translate.platform.createAlertDialogBuilder
 import com.manga.translate.platform.createWithScrollableMessage
 import com.manga.translate.platform.showModelErrorDialog
 import com.manga.translate.translation.detectVlWithinInsets
+import com.manga.translate.translation.ImageUploadApproval
 import kotlin.math.roundToInt
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
@@ -146,6 +150,8 @@ class FloatingBallOverlayService : Service() {
         ProjectionCaptureSession(applicationContext) {
             if (!destroyed) {
                 clearCurrentSession()
+                extrasDialog?.dismiss()
+                history.clear()
                 releaseProjection()
                 Toast.makeText(
                     this@FloatingBallOverlayService,
@@ -200,6 +206,238 @@ class FloatingBallOverlayService : Service() {
     private var blankBubbleErrorDialog: AlertDialog? = null
     private var translationRegionDialog: android.app.Dialog? = null
     private var localModelReleaseCallback: AutoCloseable? = null
+    private val history = FloatingHistory()
+    @Volatile private var approvedRoute: OcrRoute? = null
+    private var approvedImages: ImageUploadApproval? = null
+
+    private fun imageApproval(route: OcrRoute?, manual: Boolean = false): ImageUploadApproval {
+        val settings = settingsStore.loadResolvedOcrApiSettings()
+        val model = if (route == OcrRoute.VL) settingsStore.visualTranslationModel() else null
+        return ImageUploadApproval.captureFloating(settings, model, manual)
+    }
+    private var hintOffered = false
+    private var sessionLanguage: TranslationLanguage? = null
+
+    private fun offerLanguageHint(language: TranslationLanguage, bubbles: List<BubbleTranslation>) {
+        if (hintOffered || extrasDialog != null || !unlocked()) return
+        val hint = languageHint(bubbles.asSequence().map { it.originalText }, language) ?: return
+        hintOffered = true
+        stopObservation()
+        val builder = createAlertDialogBuilder(this).setTitle(R.string.fx_language)
+            .setMessage(hint.message(this))
+        if (hint.language != null) builder.setNegativeButton(android.R.string.cancel, null)
+        showExtras(builder.setPositiveButton(android.R.string.ok) { _, _ ->
+            hint.language?.let(::selectLanguage)
+        })
+    }
+
+    private var extrasDialog: AlertDialog? = null
+    private var originalButton: AppCompatButton? = null
+    private var autoButton: AppCompatButton? = null
+    private var observer: Job? = null
+    private var autoRequest: Job? = null
+    private var restoring: Job? = null
+    private val screenOff = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: Intent) {
+            stopObservation()
+            extrasDialog?.dismiss()
+            if (showingOriginal) clearCurrentSession()
+        }
+    }
+
+    private val showingOriginal get() = detectionOverlayView?.showOriginal == true
+
+    private fun selectedRegion(): FloatingRegion {
+        val settings = settingsStore.loadFloatingTranslateApiSettings()
+        val (left, right) = settingsStore.loadFloatingDetectionHorizontalInsets()
+        return FloatingRegion(left, settings.detectionTopInsetPercent, right, settings.detectionBottomInsetPercent)
+    }
+
+    private fun unlocked() = getSystemService<android.os.PowerManager>()?.isInteractive == true &&
+        getSystemService<android.app.KeyguardManager>()?.isKeyguardLocked == false
+
+    private fun canObserve() = !destroyed && unlocked() && screenCaptureSession.isReady() &&
+        !editConfirmCoordinator.isEditing && !showingOriginal && translationRegionDialog == null &&
+        blankBubbleErrorDialog == null && extrasDialog == null && canDrawOverlays()
+
+    private suspend fun cleanSample(region: FloatingRegion): IntArray? {
+        val frame = captureRecognitionScreen() ?: run {
+            if (screenCaptureSession.isReady()) {
+                Toast.makeText(this, R.string.fx_no_frame, Toast.LENGTH_LONG).show()
+            }
+            return null
+        }
+        return try {
+            region.sample(frame)
+        } finally {
+            bitmapController.releaseBitmap(frame)
+        }
+    }
+
+    private fun toggleOriginal() {
+        val session = currentSession ?: return
+        if (detectJob != null || restoring != null) return
+        stopObservation()
+        stopAutoCloseDetection()
+        if (!showingOriginal) {
+            detectionOverlayView?.showOriginal = true
+            updateEditButtons()
+            return
+        }
+        val region = selectedRegion()
+        val expected = bitmapController.sessionBitmap?.let(region::sample) ?: return
+        restoring = scope.launch {
+            try {
+                val current = if (unlocked()) cleanSample(region) else null
+                if (currentSession !== session) return@launch
+                if (current == null || !expected.matchesScreen(current) || !unlocked()) {
+                    clearCurrentSession()
+                    return@launch
+                }
+                detectionOverlayView?.showOriginal = false
+                updateEditButtons()
+                updateAutoCloseDetectionState()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (currentSession === session) clearCurrentSession()
+            } finally {
+                if (restoring === currentCoroutineContext()[Job]) restoring = null
+            }
+        }
+    }
+
+    private fun stopObservation() {
+        observer?.cancel()
+        observer = null
+        if (autoRequest != null && detectJob === autoRequest) {
+            advanceDetectionGeneration()
+            hideProgressStatusRunnable.run()
+        }
+        autoRequest = null
+        autoButton?.setText(R.string.fx_auto)
+        if (!destroyed) updateAutoCloseDetectionState()
+    }
+
+    private fun startObservation() {
+        if (!canObserve() || detectJob != null || observer != null) return
+        val region = selectedRegion()
+        val gate = SettledPageGate(bitmapController.sessionBitmap?.let(region::sample))
+        stopAutoCloseDetection()
+        autoButton?.setText(R.string.fx_stop)
+        observer = scope.launch {
+            val overlay = OverlaySampleCache()
+            suspend fun rawSample(): IntArray? {
+                val frame = screenCaptureSession.captureCurrentScreen(timeoutMs = 500) ?: return null
+                return try { region.sample(frame) } finally { bitmapController.releaseBitmap(frame) }
+            }
+            try {
+                while (canObserve() && selectedRegion() == region) {
+                    delay(900)
+                    if (!canObserve()) break
+                    if (controllerMenuPanel?.isVisible == true || detectJob != null) {
+                        gate.resetCandidate()
+                        continue
+                    }
+                    // A raw frame can only skip work. Never use it for submission or stability.
+                    if (overlay.needsRawFrame(android.os.SystemClock.elapsedRealtime()) &&
+                        overlay.canSkip(rawSample(), android.os.SystemClock.elapsedRealtime())) continue
+                    overlay.clear()
+                    if (!canObserve() || selectedRegion() != region) break
+                    val sample = cleanSample(region) ?: break
+                    if (!canObserve() || controllerMenuPanel?.isVisible == true) continue
+                    if (!gate.changed(sample)) {
+                        gate.resetCandidate()
+                        // Cache a visual baseline including the overlay to avoid blinking on static pages.
+                        delay(300)
+                        if (!canObserve() || selectedRegion() != region) break
+                        val raw = rawSample() ?: continue
+                        if (!canObserve() || controllerMenuPanel?.isVisible == true) continue
+                        // A page turn between clean capture and overlay restoration invalidates the baseline.
+                        val after = cleanSample(region) ?: break
+                        overlay.verify(sample, raw, after, android.os.SystemClock.elapsedRealtime())
+                        continue
+                    }
+                    if (currentSession != null) clearCurrentSession(keepObserving = true)
+                    if (!gate.ready(sample, android.os.SystemClock.elapsedRealtime())) continue
+                    if (!canObserve() || selectedRegion() != region) break
+                    runTextDetection(sample)
+                    autoRequest = detectJob
+                    autoRequest?.join()
+                    autoRequest = null
+                    if (blankBubbleErrorDialog != null) break
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                showProgressStatus(R.string.floating_capture_not_ready, autoHide = true)
+            } finally {
+                if (observer === currentCoroutineContext()[Job]) stopObservation()
+            }
+        }
+    }
+
+    private fun showExtras(builder: AlertDialog.Builder) {
+        extrasDialog?.dismiss()
+        val dialog = builder.create()
+        extrasDialog = dialog
+        dialog.window?.apply {
+            setType(if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE)
+            addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        dialog.setOnDismissListener { if (extrasDialog === dialog) extrasDialog = null }
+        dialog.show()
+    }
+
+    private fun showHistory() {
+        val format = java.text.DateFormat.getTimeInstance(java.text.DateFormat.MEDIUM)
+        val records = history.recent().joinToString("\n\n") {
+            format.format(java.util.Date(it.timestamp)) + "\n" + it.text
+        }
+        showExtras(createAlertDialogBuilder(this).setTitle(R.string.fx_history)
+            .setMessage(records.ifEmpty { getString(R.string.fx_empty) })
+            .setNeutralButton(R.string.fx_clear) { _, _ -> history.clear() }
+            .setPositiveButton(android.R.string.ok, null))
+    }
+
+    private fun selectLanguage(language: TranslationLanguage) {
+        val vl = settingsStore.loadFloatingTranslateApiSettings().useVlDirectTranslate
+        val ocr = settingsStore.loadResolvedOcrApiSettings()
+        val model = settingsStore.visualTranslationModel()
+        val route = OcrCapabilities(ocr, model != null).route(language, vl)
+        fun applyLanguage() {
+            approvedRoute = route
+            approvedImages = ImageUploadApproval.captureFloating(ocr, model.takeIf { route == OcrRoute.VL })
+            activeTranslationLanguage = language
+        }
+        if (route.available && !route.uploads) {
+            applyLanguage()
+            return
+        }
+        val builder = createAlertDialogBuilder(this).setTitle(language.displayName(this))
+            .setMessage(route.label)
+        if (route.available) {
+            builder.setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok) { _, _ -> applyLanguage() }
+        } else {
+            builder.setPositiveButton(android.R.string.ok, null)
+        }
+        showExtras(builder)
+    }
+
+    private fun showLanguageOptions() {
+        val options = TranslationLanguage.entries
+        showExtras(createAlertDialogBuilder(this).setTitle(R.string.fx_language)
+            .setSingleChoiceItems(options.map { it.displayName(this) }.toTypedArray(),
+                options.indexOf(currentTranslationLanguage())) { dialog, index ->
+                dialog.dismiss()
+                selectLanguage(options[index])
+            }
+            .setNegativeButton(android.R.string.cancel, null))
+    }
+
+    private var languageButton: AppCompatButton? = null
     private var activeTranslationLanguage: TranslationLanguage? = null
     private val hideProgressStatusRunnable = Runnable {
         progressStatusView?.visibility = View.GONE
@@ -238,6 +476,8 @@ class FloatingBallOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        androidx.core.content.ContextCompat.registerReceiver(this, screenOff,
+            android.content.IntentFilter(Intent.ACTION_SCREEN_OFF), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         scope.launch {
             settingsStore.settingsVersion.collect {
                 detectionOverlayView?.setFloatingBubbleRenderSettings(settingsStore.loadFloatingBubbleRenderSettings())
@@ -278,6 +518,10 @@ class FloatingBallOverlayService : Service() {
             showControllerOverlay()
         }
         if (action == ACTION_START) {
+            clearCurrentSession()
+            hintOffered = false
+            extrasDialog?.dismiss()
+            history.clear()
             val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Int.MIN_VALUE)
             val data = intent.getParcelableIntentExtraCompat(EXTRA_RESULT_DATA)
             activeTranslationLanguage = intent.getStringExtra(EXTRA_LANGUAGE)?.let {
@@ -286,6 +530,8 @@ class FloatingBallOverlayService : Service() {
                 TranslationLanguage.JA_TO_ZH,
                 settingsStore.loadOcrApiSettings().useLocalOcr
             )
+            approvedRoute = OcrRoute.entries.find { it.name == intent.getStringExtra(EXTRA_OCR_ROUTE) }
+            approvedImages = imageApproval(approvedRoute)
             if (resultCode != Int.MIN_VALUE && data != null) {
                 AppLogger.log("FloatingOCR", "Prepare projection from start intent")
                 prepareProjection(resultCode, data)
@@ -300,6 +546,10 @@ class FloatingBallOverlayService : Service() {
 
     override fun onDestroy() {
         destroyed = true
+        unregisterReceiver(screenOff)
+        stopObservation()
+        extrasDialog?.dismiss()
+        history.clear()
         captureTranslationSession.close()
         if (this::windowManager.isInitialized) windowManager.close()
         translationRegionDialog?.dismiss()
@@ -328,7 +578,8 @@ class FloatingBallOverlayService : Service() {
         detectedLineRects: List<RectF>? = null
     ): String = withContext(Dispatchers.Default) {
         val ocrSettings = settingsStore.loadOcrApiSettings()
-        val resolvedLanguage = TranslationLanguage.resolveForOcr(language, ocrSettings.useLocalOcr)
+        check(!ocrSettings.useLocalOcr || language.supportsLocalOcr())
+        val resolvedLanguage = language
         bubbleTextRecognizer.recognizeCrop(
             crop = crop,
             language = resolvedLanguage,
@@ -432,7 +683,7 @@ class FloatingBallOverlayService : Service() {
             isClickable = true
             isFocusable = true
             setImageResource(R.drawable.ic_selection_translate)
-            setBackgroundResource(R.drawable.bg_sticker_control)
+            setBackgroundResource(R.drawable.bg_floating_button)
             com.manga.translate.theming.CustomThemeUiApplier.apply(this)
             imageTintList = android.content.res.ColorStateList.valueOf(
                 floatingControllerButtonTextColor(context, settingsStore))
@@ -491,6 +742,36 @@ class FloatingBallOverlayService : Service() {
             text = getString(R.string.overlay_exit_button)
             setOnClickListener { stopSelf() }
         }
+        fun extraButton(label: Int, action: () -> Unit) = createMenuButton().apply {
+            setText(label)
+            setOnClickListener {
+                setMenuVisibility(menuPanel, false)
+                action()
+            }
+            menuPanel.addView(this, createMenuButtonLayoutParams(topMargin = 4f * density))
+        }
+        originalButton = extraButton(R.string.fx_original, ::toggleOriginal)
+        autoButton = extraButton(R.string.fx_auto) {
+            if (observer != null) {
+                stopObservation()
+            } else if (canObserve() && detectJob == null) {
+                showExtras(createAlertDialogBuilder(this).setTitle(R.string.fx_auto)
+                    .setMessage(R.string.fx_warning)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(android.R.string.ok) { dialog, _ ->
+                        dialog.dismiss()
+                        mainHandler.post { startObservation() }
+                    })
+            }
+        }
+        extraButton(R.string.fx_history) {
+            stopObservation()
+            showHistory()
+        }
+        extraButton(R.string.fx_language) {
+            stopObservation()
+            if (!editConfirmCoordinator.isEditing && detectJob == null) showLanguageOptions()
+        }.also { languageButton = it }
         editModeToggleButton = editButton
         swipeTranslateButton = swipeTranslateMenuButton
         addBubbleButton = addButton
@@ -741,10 +1022,20 @@ class FloatingBallOverlayService : Service() {
 
     private fun updateEditButtons() {
         val isEditing = editConfirmCoordinator.isEditing
+        originalButton?.isVisible = currentSession != null && detectJob == null
+        originalButton?.setText(if (showingOriginal) R.string.fx_translation else R.string.fx_original)
+        autoButton?.isVisible = observer != null || (!isEditing && !showingOriginal && detectJob == null)
+        languageButton?.isVisible = !isEditing && !showingOriginal && detectJob == null
+        editModeToggleButton?.isVisible = !showingOriginal
         swipeTranslateButton?.visibility = if (isEditing) View.GONE else View.VISIBLE
         addBubbleButton?.visibility = if (isEditing) View.VISIBLE else View.GONE
         confirmEditButton?.visibility = if (isEditing) View.VISIBLE else View.GONE
         cancelEditButton?.visibility = if (isEditing) View.VISIBLE else View.GONE
+        if (showingOriginal) {
+            addBubbleButton?.isVisible = false
+            confirmEditButton?.isVisible = false
+            cancelEditButton?.isVisible = false
+        }
         addBubbleButton?.isEnabled = isEditing && currentSession != null
         confirmEditButton?.isEnabled = isEditing && currentSession != null
         cancelEditButton?.isEnabled = isEditing
@@ -782,7 +1073,7 @@ class FloatingBallOverlayService : Service() {
             isAllCaps = false
             setPadding((8f * density).toInt(), (6f * density).toInt(),
                 (8f * density).toInt(), (6f * density).toInt())
-            setBackgroundResource(R.drawable.bg_sticker_control)
+            setBackgroundResource(R.drawable.bg_floating_button)
             com.manga.translate.theming.CustomThemeUiApplier.apply(this)
             setTextColor(floatingControllerButtonTextColor(context, settingsStore))
         }
@@ -813,6 +1104,7 @@ class FloatingBallOverlayService : Service() {
 
     private fun enterEditMode(showToast: Boolean = true): Boolean {
         val session = currentSession ?: return false
+        stopObservation()
         editConfirmCoordinator.beginEdit(session)
         setFloatingBallHidden(false)
         detectionOverlayView?.setEditMode(true)
@@ -865,6 +1157,8 @@ class FloatingBallOverlayService : Service() {
     }
 
     private fun startSwipeTranslateMode() {
+        stopObservation()
+        if (showingOriginal) clearCurrentSession()
         if (!screenCaptureSession.isReady()) {
             AppLogger.log("FloatingOCR", "Swipe translate blocked: projection not ready")
             showProgressStatus(R.string.floating_capture_not_ready, autoHide = true)
@@ -880,12 +1174,9 @@ class FloatingBallOverlayService : Service() {
                 bitmap = captureRecognitionScreen()
                 if (bitmap == null) {
                     runOnMainForDetectionGeneration(generation) {
-                        showProgressStatus(R.string.floating_capture_not_ready, autoHide = true)
-                        Toast.makeText(
-                            this@FloatingBallOverlayService,
-                            R.string.floating_capture_not_ready,
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        val reason = if (screenCaptureSession.isReady()) R.string.fx_no_frame else R.string.floating_capture_not_ready
+                        showProgressStatus(reason, autoHide = true)
+                        Toast.makeText(this@FloatingBallOverlayService, reason, Toast.LENGTH_LONG).show()
                     }
                     return@launch
                 }
@@ -983,12 +1274,32 @@ class FloatingBallOverlayService : Service() {
         }
     }
 
-    private fun confirmEditSession() {
+    private fun confirmEditSession(confirmed: ImageUploadApproval? = null) {
         if (!editConfirmCoordinator.isEditing) return
         if (editConfirmCoordinator.confirmInFlight) return
         val session = currentSession ?: run {
             editConfirmCoordinator.reset()
             finishEditSession(showToast = false)
+            return
+        }
+        val editLanguage = sessionLanguage ?: currentTranslationLanguage()
+        val caps = OcrCapabilities(settingsStore)
+        val vl = settingsStore.loadFloatingTranslateApiSettings().useVlDirectTranslate
+        val baseRoute = caps.route(editLanguage, vl)
+        val manual = !vl && caps.settings.manualBubblesUseApi && session.bubbles.any {
+            it.source == BubbleSource.MANUAL && it.needsTranslationRetry()
+        }
+        val route = if (!baseRoute.available) baseRoute else if (manual) {
+            if (caps.settings.hasApiCredentials()) OcrRoute.API else OcrRoute.MISSING_API
+        } else baseRoute
+        val approval = imageApproval(route, manual)
+        if (!route.available || (route.uploads && approvedImages != approval && confirmed != approval)) {
+            val builder = createAlertDialogBuilder(this).setTitle(editLanguage.displayName(this))
+                .setMessage(route.label).setNegativeButton(android.R.string.cancel, null)
+            if (route.available) builder.setPositiveButton(android.R.string.ok) { _, _ ->
+                if (currentSession === session) confirmEditSession(approval)
+            }
+            showExtras(builder)
             return
         }
         val bitmapSnapshot = bitmapController.createEditSnapshot() ?: run {
@@ -1002,13 +1313,13 @@ class FloatingBallOverlayService : Service() {
             bitmapController.releaseBitmap(bitmapSnapshot)
             return
         }
-        detectJob = scope.launch(Dispatchers.Default) {
+        detectJob = scope.launch(Dispatchers.Default + approval) {
             val runningJob = currentCoroutineContext()[Job]
             try {
                 editConfirmCoordinator.confirm(
                     bitmapSnapshot = bitmapSnapshot,
                     session = session,
-                    language = currentTranslationLanguage(),
+                    language = editLanguage,
                     effects = object : EditConfirmCoordinator.ConfirmEffects {
                         override suspend fun awaitModelErrorRetry(responseContent: String): Boolean {
                             return this@FloatingBallOverlayService.awaitModelErrorRetry(
@@ -1052,6 +1363,7 @@ class FloatingBallOverlayService : Service() {
                                 return
                             }
                             currentSession = translation
+                            history.record(translation.bubbles)
                             editConfirmCoordinator.completeConfirm()
                             syncOverlaySession()
                             finishEditSession(showToast = false)
@@ -1139,11 +1451,16 @@ class FloatingBallOverlayService : Service() {
         detectionOverlayView?.setSourceBitmap(bitmapController.sessionBitmap)
     }
 
-    private fun clearCurrentSession() {
+    private fun clearCurrentSession(keepObserving: Boolean = false) {
+        if (!keepObserving) stopObservation()
+        restoring?.cancel()
+        restoring = null
+        detectionOverlayView?.showOriginal = false
         advanceDetectionGeneration()
         blankBubbleErrorDialog?.dismiss()
         blankBubbleErrorDialog = null
         currentSession = null
+        sessionLanguage = null
         editConfirmCoordinator.reset()
         detectionOverlayView?.setEditMode(false)
         detectionOverlayView?.setCreateBubbleMode(false)
@@ -1313,7 +1630,10 @@ class FloatingBallOverlayService : Service() {
         }
     }
 
-    private fun runTextDetection() {
+    private fun runTextDetection(expected: IntArray? = null) {
+        if (expected == null) stopObservation()
+        if (showingOriginal) clearCurrentSession()
+        val regionBounds = selectedRegion()
         blankBubbleErrorDialog?.dismiss()
         blankBubbleErrorDialog = null
         if (editConfirmCoordinator.isEditing) {
@@ -1330,7 +1650,8 @@ class FloatingBallOverlayService : Service() {
         stopAutoCloseDetection()
         AppLogger.log("FloatingOCR", "Run detection started")
         showProgressStatus(R.string.floating_progress_capturing)
-        detectJob = scope.launch(Dispatchers.Default) {
+        val approval = approvedImages ?: return
+        detectJob = scope.launch(Dispatchers.Default + approval) {
             val runningJob = currentCoroutineContext()[Job]
             val localModelLease = appContainer.localModelMemoryManager.acquire("FloatingOCR")
             try {
@@ -1341,12 +1662,9 @@ class FloatingBallOverlayService : Service() {
                         if (bitmap == null) {
                             AppLogger.log("FloatingOCR", "Capture screen returned null")
                             runOnMainForDetectionGeneration(generation) {
-                                showProgressStatus(R.string.floating_capture_not_ready, autoHide = true)
-                                Toast.makeText(
-                                    this@FloatingBallOverlayService,
-                                    R.string.floating_capture_not_ready,
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                val reason = if (screenCaptureSession.isReady()) R.string.fx_no_frame else R.string.floating_capture_not_ready
+                                showProgressStatus(reason, autoHide = true)
+                                Toast.makeText(this@FloatingBallOverlayService, reason, Toast.LENGTH_LONG).show()
                             }
                             return@launch
                         }
@@ -1355,6 +1673,12 @@ class FloatingBallOverlayService : Service() {
                         runOnMainForDetectionGeneration(generation) {
                             showProgressStatus(R.string.floating_progress_detecting)
                         }
+                        if (expected != null && (!expected.matchesScreen(regionBounds.sample(capturedBitmap)) ||
+                                !withContext(Dispatchers.Main) { canObserve() && selectedRegion() == regionBounds })) {
+                            runOnMainForDetectionGeneration(generation) { hideProgressStatusRunnable.run() }
+                            return@launch
+                        }
+                        val floatingLanguage = currentTranslationLanguage()
                         val detector = pageRegionDetector ?: PageRegionDetector(
                             applicationContext,
                             settingsStore = settingsStore
@@ -1371,6 +1695,20 @@ class FloatingBallOverlayService : Service() {
                             return@launch
                         }
                         val useVlDirectTranslate = visualApi != null
+                        val route = OcrCapabilities(settingsStore).route(floatingLanguage, useVlDirectTranslate)
+                        val actual = ImageUploadApproval.captureFloating(settingsStore.loadResolvedOcrApiSettings(), visualApi)
+                        if (!route.available || actual != approval || (route.uploads && approvedRoute != route)) {
+                            runOnMainForDetectionGeneration(generation) {
+                                stopObservation()
+                                if (route.available) {
+                                    hideProgressStatusRunnable.run()
+                                    selectLanguage(floatingLanguage)
+                                } else {
+                                    showProgressStatus(route.label, autoHide = true)
+                                }
+                            }
+                            return@launch
+                        }
                         val onlyBubbles = settingsStore.loadFloatingOnlyRecognizeBubbles()
                         val vlLayout = if (useVlDirectTranslate) detectVlWithinInsets(capturedBitmap,
                             floatingSettings.detectionTopInsetPercent, floatingSettings.detectionBottomInsetPercent,
@@ -1425,7 +1763,7 @@ class FloatingBallOverlayService : Service() {
                             }
                             com.manga.translate.platform.PipelineBitmapDecoder.openCropSource(capturedBitmap).use { source ->
                                 appContainer.vlPageTranslationCoordinator.translate(source, requireNotNull(vlLayout),
-                                    visualApi, currentTranslationLanguage(), settingsStore.timeoutMs(visualApi),
+                                    visualApi, floatingLanguage, settingsStore.timeoutMs(visualApi),
                                     settingsStore.retries(visualApi), useCache = true)
                             }
                         } else {
@@ -1443,7 +1781,6 @@ class FloatingBallOverlayService : Service() {
                             }
                             return@launch
                         }
-                        val floatingLanguage = currentTranslationLanguage()
                         val translatedBubbles = if (useVlDirectTranslate) {
                             if (vlOutcome?.timedOut == true) {
                                 null
@@ -1516,6 +1853,13 @@ class FloatingBallOverlayService : Service() {
                                 firstPass
                             }
                         }
+                        if (expected != null && !withContext(Dispatchers.Main) {
+                                canObserve() && selectedRegion() == regionBounds &&
+                                    cleanSample(regionBounds)?.matchesScreen(expected) == true && canObserve()
+                            }) {
+                            runOnMainForDetectionGeneration(generation) { hideProgressStatusRunnable.run() }
+                            return@launch
+                        }
                         runOnMainForDetectionGeneration(generation) {
                             val proofreadingModeEnabled = settingsStore
                                 .loadFloatingTranslateApiSettings()
@@ -1527,6 +1871,8 @@ class FloatingBallOverlayService : Service() {
                                 bubbles = resolvedTranslation.bubbles
                             )
                             syncOverlaySession()
+                            sessionLanguage = floatingLanguage
+                            history.record(resolvedTranslation.bubbles)
                             replaceCurrentSessionBitmap(capturedBitmap)
                             rebuildAutoCloseReferenceFromCurrentSession()
                             bitmap = null
@@ -1549,6 +1895,7 @@ class FloatingBallOverlayService : Service() {
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
+                            if (!useVlDirectTranslate) offerLanguageHint(floatingLanguage, resolvedTranslation.bubbles)
                         }
                         AppLogger.log(
                             "FloatingOCR",
@@ -1560,12 +1907,20 @@ class FloatingBallOverlayService : Service() {
                         return@launch
                     } catch (e: LlmResponseException) {
                         AppLogger.log("FloatingOCR", "Floating detection model response invalid", e)
+                        if (expected != null) {
+                            runOnMainForDetectionGeneration(generation) {
+                                stopObservation()
+                                showProgressStatus(R.string.floating_detect_failed, autoHide = true)
+                            }
+                            break
+                        }
                         if (!awaitModelErrorRetry(generation, e.responseContent)) {
                             break
                         }
                     } catch (e: LlmRequestException) {
                         AppLogger.log("FloatingOCR", "Floating detection request failed", e)
                         runOnMainForDetectionGeneration(generation) {
+                            if (expected != null) stopObservation()
                             showApiErrorDialog(e.errorCode, e.responseBody)
                         }
                         break
@@ -1912,7 +2267,7 @@ class FloatingBallOverlayService : Service() {
 
     private fun shouldRunAutoCloseDetection(): Boolean {
         val settings = settingsStore.loadFloatingTranslateApiSettings()
-        return settings.autoCloseOnScreenChangeEnabled &&
+        return !destroyed && observer == null && !showingOriginal && settings.autoCloseOnScreenChangeEnabled &&
             currentSession != null &&
             !editConfirmCoordinator.isEditing &&
             !editConfirmCoordinator.createBubbleModeEnabled &&
@@ -1985,6 +2340,7 @@ class FloatingBallOverlayService : Service() {
         const val EXTRA_RESULT_CODE = "extra_result_code"
         const val EXTRA_RESULT_DATA = "extra_result_data"
         const val EXTRA_LANGUAGE = "extra_language"
+        const val EXTRA_OCR_ROUTE = "extra_ocr_route"
         private const val FLOATING_PROGRESS_HIDE_DELAY_MS = 2_000L
         private const val CHANNEL_ID = "floating_detect_channel"
         private const val NOTIFICATION_ID = 2002

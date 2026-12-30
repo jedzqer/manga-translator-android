@@ -51,7 +51,9 @@ If you prefer not to set up an AI service and want translation to stay entirely 
 
 ## Data and Backups
 
-[Export a backup](./Tutorial/Tutorial_EN.md#library-management-export-and-backups) before uninstalling or moving devices. Library backups include translations and reading progress. Settings backups include models, **API keys** and custom fonts. Store them privately.
+V4 installs alongside the old app with separate data. Export a backup in the old app’s settings and import it in V4. To transfer API keys, include settings and select the plain-text API key option.
+
+[Export a backup](./Tutorial/Tutorial_EN.md#library-management-export-and-backups) before uninstalling or moving devices. The app stores translations in a private SQLite database. A library backup includes translations and reading progress. Settings backups include models and custom fonts. API keys are excluded by default. If you include them, anyone with the ZIP can read them in plain text.
 
 <a id="models-and-assets"></a>
 

@@ -40,7 +40,7 @@ class LibraryScrollRestoreTest {
         field("_binding", binding)
         val container = context.appContainer
         val vm = LibraryViewModel(SavedStateHandle(), container.libraryRepository,
-            container.libraryPreferencesGateway, container.translationStore)
+            container.libraryPreferencesGateway, container.translationStore, container.translationProgressStore)
         field("pageViewModel\$delegate", lazyOf(vm))
         val folder = File("/collection")
         vm.navigate(folder)

@@ -1,5 +1,6 @@
 package com.manga.translate
 
+import com.manga.translate.storage.importFixture
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.RectF
@@ -19,7 +20,6 @@ import com.manga.translate.platform.PromptAssetResolver
 import com.manga.translate.platform.TranslationCancellationRegistry
 import com.manga.translate.settings.ApiSettings
 import com.manga.translate.storage.PageProgressStatus
-import com.manga.translate.storage.TranslationStore
 import com.manga.translate.translation.buildDetectionStrategyTag
 import com.manga.translate.translation.FolderOcrPreparation
 import com.manga.translate.translation.FolderPageTranslationExecutor
@@ -29,6 +29,9 @@ import com.manga.translate.translation.PageResultCommitter
 import com.manga.translate.translation.PageTranslationExecutionResult
 import com.manga.translate.translation.PendingBubbleChanges
 import com.manga.translate.translation.PreparedStandardPage
+import com.manga.translate.translation.Recovery
+import com.manga.translate.translation.RetranslationSnapshot
+import com.manga.translate.translation.TranslationPause
 import java.io.File
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
@@ -128,7 +131,7 @@ class FolderTranslationBehaviorTest {
     @Test
     fun `user cancellation stops queued work preserves completed data and releases task ownership`() {
         withFixture(120, concurrency = 2) { f ->
-            val existingBytes = f.saveExisting()
+            val existing = f.saveExisting()
             val entered = CountDownLatch(2)
             val release = CountDownLatch(1)
             f.dispatch { payload ->
@@ -146,7 +149,7 @@ class FolderTranslationBehaviorTest {
                 assertTrue(f.ui.enabled.get())
                 assertFalse(TranslationCancellationRegistry.requestCancel())
                 assertEquals(2, f.server.requestCount)
-                assertArrayEquals(existingBytes, f.container.translationStore.translationFileFor(f.images.first()).readBytes())
+                assertEquals(existing, f.container.translationStore.savedPageSnapshot(f.images.first()))
                 f.images.drop(1).forEach { assertNull(f.container.translationStore.load(it)) }
                 assertEquals(mapOf("existing" to "保留"), f.container.glossaryStore.load(f.folder, f.targetKey))
                 assertTrue(f.container.translationProgressStore.fileFor(f.folder).exists())
@@ -163,7 +166,7 @@ class FolderTranslationBehaviorTest {
     @Test
     fun `request failure keeps earlier success and prior translation and aborts later requests`() {
         withFixture(5) { f ->
-            val existingBytes = f.saveExisting()
+            val existing = f.saveExisting()
             f.dispatch { payload ->
                 val source = payload.getJSONArray("items").getJSONObject(0).getString("text")
                 if (source == "source_2") MockResponse().setResponseCode(401).setBody("denied")
@@ -173,7 +176,7 @@ class FolderTranslationBehaviorTest {
             assertEquals(2, f.server.requestCount)
             assertNotNull(f.ui.error.get())
             assertEquals(f.context.getString(R.string.translation_failed), com.manga.translate.platform.GlobalTaskProgressStore.state.value.detail)
-            assertArrayEquals(existingBytes, f.container.translationStore.translationFileFor(f.images.first()).readBytes())
+            assertEquals(existing, f.container.translationStore.savedPageSnapshot(f.images.first()))
             assertEquals("translated:source_1", f.container.translationStore.load(f.images[1])?.bubbles?.single()?.translatedText)
             f.images.drop(2).forEach { assertNull(f.container.translationStore.load(it)) }
             assertEquals(mapOf("existing" to "保留", "term_source_1" to "译名1"),
@@ -228,7 +231,7 @@ class FolderTranslationBehaviorTest {
                     BubbleTranslation.pending(6, RectF(40f, 40f, 90f, 90f), "pending")
                 )).let { it.copy(metadata = it.metadata.copy(status = PageTranslationStatus.PARTIAL)) }
                 runBlocking { f.pipeline.saveResult(image, partial) }
-                val before = f.container.translationStore.translationFileFor(image).readBytes()
+                val before = f.container.translationStore.savedPageSnapshot(image)
                 val analysisText = StringBuffer()
                 val refills = AtomicInteger()
                 f.dispatch { payload ->
@@ -246,13 +249,48 @@ class FolderTranslationBehaviorTest {
                 f.finish(f.start(full))
                 assertEquals(full, analysisText.contains("source_0"))
                 assertTrue(refills.get() > 0)
-                assertArrayEquals(before, f.container.translationStore.translationFileFor(image).readBytes())
+                assertEquals(before, f.container.translationStore.savedPageSnapshot(image))
                 assertEquals(PageTranslationStatus.PARTIAL, f.container.translationStore.load(image)?.metadata?.status)
                 f.images.drop(1).forEach { assertNotNull(f.container.translationStore.load(it)) }
                 assertNull(f.ui.error.get())
                 assertEquals(1, f.ui.modelErrors.get())
                 assertEquals(f.context.getString(R.string.translation_done), com.manga.translate.platform.GlobalTaskProgressStore.state.value.detail)
             }
+        }
+    }
+
+    @Test
+    fun delayedSingleMergedAndFullResponsesPreserveReaderSaves() {
+        for (full in listOf(false, true)) for (count in 1..2) withFixture(count, batchSize = count) { f ->
+            val image = f.images.first()
+            val store = f.container.translationStore
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            f.dispatch { payload ->
+                if (payload.has("text")) return@dispatch f.response(JSONObject().put("synopsis", "").put("glossary_used", JSONObject()))
+                entered.countDown()
+                assertTrue(release.await(15, TimeUnit.SECONDS))
+                f.translationResponse(payload)
+            }
+            val job = f.start(full)
+            val edit = try {
+                f.await { entered.count == 0L }
+                val manual = f.pipeline.buildBlankTranslationResult(PageOcrResult(image, 100, 100, emptyList()),
+                    TranslationMetadata.MODE_MANUAL, "", TranslationLanguage.JA_TO_ZH)
+                val editor = com.manga.translate.reader.ReadingTranslationSaveCoordinator(store)
+                try {
+                    val bubble = BubbleTranslation.translated(8, RectF(1f, 1f, 9f, 9f), "reader")
+                    runBlocking { editor.submit(image, manual.copy(bubbles = listOf(bubble))).await().getOrThrow() }
+                } finally {
+                    editor.closeAfterPending()
+                }
+                store.savedPageSnapshot(image)
+            } finally {
+                release.countDown()
+            }
+            f.finish(job)
+            assertEquals(edit, store.savedPageSnapshot(image))
+            if (count > 1) assertTrue(store.contains(f.images.last()))
         }
     }
 
@@ -298,16 +336,16 @@ class FolderTranslationBehaviorTest {
                 val manual = base.bubbles[1].withTranslationResult("manual edit")
                 val moved = base.bubbles[2].copy(rect = RectF(33f, 42f, 95f, 70f))
                 val edited = base.copy(bubbles = listOf(base.bubbles.first(), manual, moved))
-                val editedBytes = try {
+                val savedEdit = try {
                     f.await { entered.count == 0L }
                     store.save(image, edited)
-                    store.translationFileFor(image).readBytes()
+                    store.savedPageSnapshot(image)
                 } finally {
                     release.countDown()
                 }
                 f.finish(task, timeoutSeconds = 45)
 
-                val reloaded = TranslationStore().load(image)!!
+                val reloaded = store.load(image)!!
                 if (response == "success") {
                     assertEquals(PageTranslationStatus.SUCCESS, reloaded.metadata.status)
                     assertEquals(edited.bubbles.take(2), reloaded.bubbles.take(2))
@@ -316,13 +354,13 @@ class FolderTranslationBehaviorTest {
                     assertEquals(moved.rect, filled.rect)
                     assertEquals("translated:refill_source", filled.translatedText)
                     assertEquals(3, reloaded.bubbles.size)
-                    assertTrue(TranslationStore().isTranslatedForDisplay(image))
+                    assertTrue(store.isTranslatedForDisplay(image))
                     assertTrue(f.pipeline.hasValidTranslation(image))
                 } else {
-                    assertArrayEquals(editedBytes, store.translationFileFor(image).readBytes())
+                    assertEquals(savedEdit, store.savedPageSnapshot(image))
                     assertEquals(edited.bubbles, reloaded.bubbles)
                     assertEquals(PageTranslationStatus.PARTIAL, reloaded.metadata.status)
-                    assertFalse(TranslationStore().isTranslatedForDisplay(image))
+                    assertFalse(store.isTranslatedForDisplay(image))
                     assertFalse(f.pipeline.hasValidTranslation(image))
                 }
 
@@ -344,10 +382,10 @@ class FolderTranslationBehaviorTest {
                     }
                     f.finish(f.start())
                     assertEquals(1, retryRequests.get())
-                    val completed = TranslationStore().load(image)!!
+                    val completed = store.load(image)!!
                     assertEquals(edited.bubbles.take(2), completed.bubbles)
                     assertEquals(PageTranslationStatus.SUCCESS, completed.metadata.status)
-                    assertTrue(TranslationStore().isTranslatedForDisplay(image))
+                    assertTrue(store.isTranslatedForDisplay(image))
                     assertTrue(f.pipeline.hasValidTranslation(image))
                 }
             }
@@ -417,7 +455,7 @@ class FolderTranslationBehaviorTest {
         withFixture(1) { f ->
             f.saveExisting()
             val image = f.images.single()
-            assertTrue(f.container.translationStore.translationFileFor(image).delete())
+            assertTrue(f.container.translationStore.delete(image))
             val progress = f.container.translationProgressStore
             val committer = PageResultCommitter(f.pipeline, progress) {}
             runBlocking {
@@ -425,13 +463,85 @@ class FolderTranslationBehaviorTest {
                 assertTrue(committer.commit(f.folder, image, PageTranslationExecutionResult.Refill(changes), null))
                 assertEquals(PageProgressStatus.FAILED, progress.load(f.folder)[image.name]?.status)
             }
-            assertFalse(f.container.translationStore.translationFileFor(image).exists())
+            assertFalse(f.container.translationStore.contains(image))
+        }
+    }
+
+    @Test
+    fun `recovery leaves partially unreadable migrated translations untouched`() {
+        withFixture(2) { f ->
+            val (complete, image) = f.images
+            val store = f.container.translationStore
+            val file = File(f.folder, image.nameWithoutExtension + ".json")
+            val pending = JSONObject()
+                .put("id", 1).put("left", 0).put("top", 0).put("right", 10).put("bottom", 10)
+                .put("originalText", "source").put("translationState", "pending")
+            val json = JSONObject().put("bubbles", JSONArray().put(pending))
+            File(f.folder, complete.nameWithoutExtension + ".json").writeText(json.toString())
+            val unreadable = json.put("bubbles", JSONArray().put(pending).put("invalid bubble")).toString()
+            file.writeText(unreadable)
+            store.importFixture(f.folder)
+            assertTrue(f.pipeline.canRecover(complete, PageProgressStatus.FAILED, Recovery.FAILED))
+            // Retain displayable content without allowing automatic recovery to replace the page.
+            val saved = store.savedPageSnapshot(image)
+            assertNull(store.inspect(image))
+            assertEquals(1, store.load(image)?.bubbles?.single()?.id)
+            assertFalse(f.pipeline.canRecover(image, PageProgressStatus.FAILED, Recovery.FAILED))
+            assertFalse(f.pipeline.canRecover(image, null, Recovery.MISSING))
+
+            val progress = f.container.translationProgressStore
+            val committer = PageResultCommitter(f.pipeline, progress) {}
+            runBlocking(TranslationPause(Recovery.FAILED) {}) {
+                val result = PageTranslationExecutionResult.Refill(PendingBubbleChanges(emptyMap(), setOf(1)))
+                assertTrue(committer.commit(f.folder, image, result, null))
+                assertEquals(PageProgressStatus.FAILED, progress.load(f.folder)[image.name]?.status)
+            }
+            assertEquals(saved, store.savedPageSnapshot(image))
+            assertEquals(unreadable, file.readText())
+        }
+    }
+
+    @Test
+    fun `recovery stays retryable until all pending bubbles are resolved`() {
+        withFixture(1) { f ->
+            val image = f.images.single()
+            val store = f.container.translationStore
+            val progress = f.container.translationProgressStore
+            val committer = PageResultCommitter(f.pipeline, progress) {}
+            val completed = BubbleTranslation(1, RectF(0f, 0f, 10f, 10f), "translated source", "已有译文")
+            val pending = BubbleTranslation.pending(2, RectF(10f, 10f, 20f, 20f), "pending source")
+            val otherPending = pending.copy(id = 3)
+            f.saveExisting()
+            val base = requireNotNull(store.load(image)).copy(
+                bubbles = listOf(completed, pending, otherPending),
+                metadata = TranslationMetadata(mode = TranslationMetadata.MODE_STANDARD, status = PageTranslationStatus.PARTIAL)
+            )
+            store.save(image, base)
+            val original = store.savedPageSnapshot(image)
+
+            runBlocking(TranslationPause(Recovery.FAILED) {}) {
+                assertTrue(committer.commit(f.folder, image, PageTranslationExecutionResult.Preserve(), null))
+                assertEquals(original, store.savedPageSnapshot(image))
+                assertEquals(PageProgressStatus.FAILED, progress.load(f.folder)[image.name]?.status)
+
+                val addition = pending.withTranslationResult("补填译文")
+                val partlyFilled = PageTranslationExecutionResult.Refill(PendingBubbleChanges(mapOf(2 to addition), emptySet()))
+                assertTrue(committer.commit(f.folder, image, partlyFilled, null))
+                val status = progress.load(f.folder)[image.name]?.status
+                assertEquals(PageProgressStatus.FAILED, status)
+                assertTrue(f.pipeline.canRecover(image, status, Recovery.FAILED))
+
+                val removed = PageTranslationExecutionResult.Refill(PendingBubbleChanges(emptyMap(), setOf(3)))
+                assertFalse(committer.commit(f.folder, image, removed, null))
+                assertEquals(PageProgressStatus.SAVED, progress.load(f.folder)[image.name]?.status)
+                assertEquals(listOf(completed, addition), store.load(image)?.bubbles)
+            }
         }
     }
 
     @Test
     fun `forced prepared batch replaces complete and partial results with new page geometry`() {
-        withFixture(2, batchSize = 2) { f ->
+        for (editDuringRequest in listOf(false, true)) withFixture(2, batchSize = 2) { f ->
             f.saveExisting()
             val existing = requireNotNull(f.container.translationStore.load(f.images.first()))
             runBlocking {
@@ -448,6 +558,9 @@ class FolderTranslationBehaviorTest {
                 val items = payload.getJSONArray("items")
                 assertEquals(listOf("source_0", "source_1"),
                     (0 until items.length()).map { items.getJSONObject(it).getString("text") })
+                if (editDuringRequest) f.container.translationStore.save(f.images.first(), existing.copy(
+                    bubbles = listOf(BubbleTranslation.translated(7, RectF(0f, 0f, 10f, 10f), "late edit")),
+                    metadata = existing.metadata.copy(mode = TranslationMetadata.MODE_MANUAL)))
                 f.translationResponse(payload)
             }
             val glossary = FolderTranslationGlossary(
@@ -463,7 +576,7 @@ class FolderTranslationBehaviorTest {
             )
             val counts = mutableListOf<Pair<Int, Int>>()
             // Feed newly prepared OCR at the extraction boundary, without invoking native detection.
-            val summary = runBlocking {
+            val summary = runBlocking(RetranslationSnapshot(f.container.translationStore.revisions(f.images))) {
                 scheduler.executePreparedStandardPages(
                     pages = f.images,
                     preparedPages = f.images.mapIndexed { index, image ->
@@ -486,6 +599,10 @@ class FolderTranslationBehaviorTest {
             assertEquals(1, f.server.requestCount)
             f.images.forEachIndexed { index, image ->
                 val result = requireNotNull(f.container.translationStore.load(image))
+                if (editDuringRequest && index == 0) {
+                    assertEquals("late edit", result.bubbles.single().translatedText)
+                    return@forEachIndexed
+                }
                 assertEquals(PageTranslationStatus.SUCCESS, result.metadata.status)
                 val bubble = result.bubbles.single()
                 assertEquals(0, bubble.id)
@@ -577,11 +694,11 @@ class FolderTranslationBehaviorTest {
             return response(JSONObject().put("items", output).put("glossary_used", glossary))
         }
 
-        fun saveExisting(): ByteArray = runBlocking {
+        fun saveExisting(): SavedPageSnapshot {
             pipeline.saveResult(images.first(), pipeline.buildBlankTranslationResult(
                 PageOcrResult(images.first(), 100, 100, emptyList()), TranslationMetadata.MODE_STANDARD,
                 "prompts/llm_prompts.json", TranslationLanguage.JA_TO_ZH))
-            container.translationStore.translationFileFor(images.first()).readBytes()
+            return container.translationStore.savedPageSnapshot(images.first())
         }
 
         fun start(full: Boolean = false, images: List<File> = this.images): Job = requireNotNull(coordinator.translateFolder(
@@ -603,7 +720,7 @@ class FolderTranslationBehaviorTest {
             scope.cancel()
             server.shutdown()
             container.libraryPreferencesGateway.clearFolderSettings(folder)
-            folder.deleteRecursively()
+            container.libraryRepository.deleteFolder(folder)
         }
     }
 

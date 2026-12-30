@@ -5,17 +5,21 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.manga.translate.model.FolderItem
+import com.manga.translate.platform.AppLogger
+import com.manga.translate.storage.TranslationProgressStore
 import com.manga.translate.storage.TranslationStore
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 
 internal data class LibraryPageState(
     val folder: File? = null,
@@ -32,8 +36,36 @@ internal class LibraryViewModel(
     private val savedState: SavedStateHandle,
     private val repository: LibraryRepository,
     private val preferences: LibraryPreferencesGateway,
-    translationStore: TranslationStore
+    translationStore: TranslationStore,
+    progressStore: TranslationProgressStore
 ) : ViewModel() {
+    val languageHints = LibraryLanguageHints()
+    private val scanner = TranslationStatusScanner(repository, translationStore, progressStore)
+    private val report = MutableStateFlow<TranslationReport?>(null)
+    val translationReport = report.asStateFlow()
+    private var scanJob: Job? = null
+
+    fun scanStatus(folder: File, checkCandidates: Boolean = false) {
+        scanJob?.cancel()
+        report.value = TranslationReport.Checking(0, 0)
+        scanJob = viewModelScope.launch {
+            flow<TranslationReport> {
+                emit(scanner.scan(folder, checkCandidates) { emit(it) })
+            }.flowOn(Dispatchers.IO)
+                .conflate()
+                .catch { error ->
+                    AppLogger.log("Library", "Could not inspect translation status", error)
+                    emit(TranslationReport.Error)
+                }
+                .collect { report.value = it }
+        }
+    }
+
+    fun closeStatus() {
+        scanJob?.cancel()
+        report.value = null
+    }
+
     private val loader = LibraryPageLoader(repository, preferences, translationStore)
     private val mutableState = MutableStateFlow(LibraryPageState(
         folder = savedState.get<String>("folder")?.let(::File),
@@ -92,10 +124,7 @@ internal class LibraryViewModel(
             mutableState.update { it.copy(folders = items) }
             if (items.all { it.statsLoaded }) return@launch
             val complete = withContext(Dispatchers.IO) {
-                items.map {
-                    currentCoroutineContext().ensureActive()
-                    if (it.statsLoaded) it else loader.loadAndCacheFolderStats(it)
-                }
+                loader.refreshShelf(items)
             }
             if (generation == folderGeneration) mutableState.update { it.copy(folders = complete) }
         }

@@ -9,6 +9,7 @@ import android.util.Size
 import android.view.View
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.manga.translate.di.appContainer
 import com.manga.translate.model.BubbleSource
 import com.manga.translate.model.BubbleTranslation
 import com.manga.translate.model.TranslationResult
@@ -18,7 +19,6 @@ import com.manga.translate.reader.ReadingBitmapCache
 import com.manga.translate.reader.ReadingTiledBitmapDrawable
 import com.manga.translate.reader.WebtoonReadingAdapter
 import com.manga.translate.settings.SettingsStore
-import com.manga.translate.storage.TranslationStore
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
@@ -33,6 +33,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -52,7 +53,7 @@ class WebtoonDisplayUpdateTest {
         val oldBubble = BubbleTranslation.translated(1, RectF(10f, 10f, 80f, 80f), "Old", BubbleSource.MANUAL)
         val newBubble = oldBubble.withManualText("New")
         val oldTranslation = TranslationResult(image.name, 100, 100, listOf(oldBubble))
-        val store = TranslationStore()
+        val store = RuntimeEnvironment.getApplication().appContainer.translationStore
         store.save(image, oldTranslation)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val decodeStarted = CompletableDeferred<Unit>()

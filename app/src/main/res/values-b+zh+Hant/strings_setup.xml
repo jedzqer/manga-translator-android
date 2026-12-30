@@ -1,0 +1,17 @@
+<resources>
+    <string name="setup_guide">設定精靈</string>
+    <string name="setup_skip">略過</string>
+    <string name="setup_done">完成</string>
+    <string name="setup_send">傳送測試</string>
+    <string name="setup_charge">將向 %1$s（%2$s）發送一次請求，可能計費。短句測試會傳送 Hello!、目前提示詞、文風和自訂參數，不傳送漫畫圖片或已儲存的譯文。</string>
+    <string name="setup_save_test">儲存並測試短句翻譯</string>
+    <string name="setup_save_roles">要先儲存目前的模型選擇和參數，再設定備用模型嗎？</string>
+    <string name="setup_short">測試短句翻譯</string>
+    <string name="setup_elapsed">%1$s · %2$d 毫秒</string>
+    <string name="setup_ok">短句翻譯成功，回應格式正確</string>
+    <string name="setup_bad">測試失敗，請檢查模型與回應格式</string>
+    <string name="setup_busy">正在測試連線…</string>
+    <string name="setup_welcome">選擇介面語言、翻譯目標和 AI 模型。測試連線前會先徵求你的同意。</string>
+    <string name="setup_reenter">網址已變更，請重新輸入金鑰。</string>
+    <string name="setup_unavailable">暫時無法安全儲存金鑰。原設定已保留，請稍後再試。</string>
+</resources>

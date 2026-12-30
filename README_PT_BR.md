@@ -32,7 +32,9 @@ Na biblioteca, você pode organizar capítulos em coleções, usar etiquetas e t
 
 O idioma de destino independe da interface. Você pode indicar uma variante, como português brasileiro. A interface está disponível em português brasileiro, russo, inglês, chinês simplificado e chinês tradicional. Ao mudar o idioma, estilo ou modelo, as traduções salvas continuam disponíveis. Para substituí-las, selecione as páginas e solicite uma nova tradução. Se o processo for encerrado, inicie a tarefa novamente.
 
-A biblioteca fica em `Android/data/com.manga.translate.v3/files/manga_library/`. Os arquivos `*.json` guardam a tradução de cada página, `*.ocr.json` guarda o cache de OCR e `glossary.json` contém o glossário. Antes de reinstalar, exporte um backup nas configurações. Você pode salvar o mangá com as traduções e o progresso de leitura, a configuração com perfis de API, chaves e fontes, ou ambos. Guarde backups com chaves em local privado.
+A V4 pode ser instalada junto com a versão anterior e mantém os dados separados. Exporte um backup nas configurações da versão anterior e importe-o na V4. Para transferir as chaves de API, inclua as configurações e marque a opção de incluir as chaves em texto simples.
+
+As imagens ficam em `Android/data/com.manga.translate.v4/files/manga_library/`, o cache de OCR em `*.ocr.json` e o glossário em `glossary.json`. O app salva as traduções em um banco de dados SQLite privado. Antes de reinstalar, exporte um backup nas configurações. Você pode salvar o mangá com as traduções e o progresso de leitura, a configuração com perfis de API e fontes, ou ambos. As chaves de API ficam de fora por padrão. Se optar por incluí-las, qualquer pessoa com acesso ao ZIP poderá lê-las em texto simples.
 
 ## Compilação e licença
 

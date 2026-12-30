@@ -9,7 +9,8 @@ import com.manga.translate.settings.NormalBubbleRenderSettings
 /** Page-normalized geometry is shared by preparation, reader segments and export. */
 internal data class TypesetSeam(val neighbor: File, val onLowerPage: Boolean)
 
-internal data class TypesetRegion(val bounds: RectF, val bubbleContour: List<Float> = emptyList(), val seam: TypesetSeam? = null) {
+internal data class TypesetRegion(val bounds: RectF, val bubbleContour: List<Float> = emptyList(), val seam: TypesetSeam? = null,
+                                 val allowFastFill: Boolean = false) {
     companion object {
         fun from(bubble: BubbleTranslation, width: Int, height: Int, settings: NormalBubbleRenderSettings,
                  dx: Float = 0f, dy: Float = 0f, previous: File? = null, next: File? = null): TypesetRegion? {
@@ -57,7 +58,7 @@ internal data class TypesetRegion(val bounds: RectF, val bubbleContour: List<Flo
                 if (i % 2 == 0) cx + (value - cx) * (1 - fraction) + offsetX
                 else cy + (value - cy) * (1 - fraction) + offsetY
             }.orEmpty()
-            return TypesetRegion(bounds, scaled, seam)
+            return TypesetRegion(bounds, scaled, seam, bubble.source == BubbleSource.BUBBLE_DETECTOR && points != null)
         }
     }
 }

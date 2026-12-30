@@ -1,0 +1,12 @@
+<resources>
+    <string name="typeset_again">Rebuild typesetting</string>
+    <string name="typeset_page">Rebuild page typesetting</string>
+    <string name="typeset_smart">Smart</string>
+    <string name="typeset_fast">Fast</string>
+    <string name="typeset_hint">Rebuild this folder from original images and saved translations. Fast mode fills solid backgrounds and uses smart repair elsewhere. Rebuilding resets any regions kept in the original language.</string>
+    <string name="typeset_keep_hint">Rebuild page · Check regions to keep in the original language until the next rebuild or cache clear</string>
+    <string name="typeset_enable_first">Enable typesetting for this folder in the library first.</string>
+    <string name="typeset_page_empty">No eligible translations on this page.</string>
+    <string name="typeset_missing_image">Original image missing — %1$s</string>
+    <string name="typeset_failed_pages">Repair failed on pages %1$s. Available previous patches were kept.</string>
+</resources>

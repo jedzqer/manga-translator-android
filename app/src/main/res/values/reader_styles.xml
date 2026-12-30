@@ -1,0 +1,30 @@
+<resources>
+    <!-- The controls sit directly over both dark and light artwork. -->
+    <color name="reader_overlay">#AD161A1C</color>
+    <color name="reader_ripple">#33FFFFFF</color>
+    <color name="reader_confirm">#22C55E</color>
+
+    <style name="Widget.MangaTranslator.ReaderToolbar" parent="Widget.Material3.FloatingToolbar">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">0dp</item>
+        <item name="android:paddingEnd">0dp</item>
+        <item name="android:paddingTop">0dp</item>
+        <item name="android:paddingBottom">0dp</item>
+        <item name="backgroundTint">@color/reader_overlay</item>
+        <item name="marginLeftSystemWindowInsets">false</item>
+        <item name="marginRightSystemWindowInsets">false</item>
+        <item name="marginBottomSystemWindowInsets">false</item>
+    </style>
+
+    <style name="Widget.MangaTranslator.ReaderAction" parent="Widget.Material3.Button.IconButton">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="backgroundTint">@android:color/transparent</item>
+        <item name="iconSize">18dp</item>
+        <item name="iconTint">@android:color/white</item>
+        <item name="rippleColor">@color/reader_ripple</item>
+    </style>
+</resources>

@@ -96,7 +96,6 @@ internal class OcrSettingsDialog(
                 val apiOcrConcurrencyLimit = fragment.parseIntInput(concurrencyInput)
                     ?.coerceIn(SettingsStore.MIN_OCR_API_CONCURRENCY, SettingsStore.MAX_OCR_API_CONCURRENCY)
                     ?: currentSettings.apiOcrConcurrencyLimit
-                settingsStore.aiCatalog.update { state -> state.copy(ocr = selected?.id?.takeIf { state.visionApi(it) != null }) }
                 val settings = currentSettings.copy(
                     useLocalOcr = dialogBinding.useLocalOcrSwitch.isChecked,
                     apiSupplementEnabled = dialogBinding.apiOcrSupplementSlider.progress > 0,
@@ -105,7 +104,10 @@ internal class OcrSettingsDialog(
                     manualBubblesUseApi = dialogBinding.manualBubblesApiOcrSwitch.isChecked,
                     apiOcrConcurrencyLimit = apiOcrConcurrencyLimit,
                 )
-                saveOcrSettings(settings)
+                fragment.saveSecurely {
+                    settingsStore.aiCatalog.update { state -> state.copy(ocr = selected?.id?.takeIf { state.visionApi(it) != null }) }
+                    saveOcrSettings(settings)
+                }
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()

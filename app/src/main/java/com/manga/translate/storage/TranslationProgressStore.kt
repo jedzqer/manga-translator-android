@@ -36,9 +36,8 @@ data class PageProgressEntry(
  * once per page transition (which grew quadratically with folder size and was
  * the main cause of batch translation slowing down in its second half).
  *
- * Durability contract: translated pages are authoritative in their own `*.json`
- * results, this file only records intent, so losing the last few unflushed
- * transitions cannot invalidate a translation. Callers must still [flush] on
+ * TranslationStore owns the saved pages. This file only records task state,
+ * so losing unflushed transitions cannot invalidate a translation. Callers must still [flush] on
  * task completion, cancellation, failure and Service teardown.
  */
 internal class TranslationProgressStore(

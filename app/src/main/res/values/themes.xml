@@ -1,7 +1,34 @@
-<resources xmlns:tools="http://schemas.android.com/tools">
-    <style name="Theme.MangaTranslator" parent="Theme.AppCompat.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/light_accent</item>
-        <item name="colorPrimaryDark">@color/light_decor</item>
+<resources>
+    <!-- Material roles are shared by all built-in palettes and by the custom palette editor. -->
+    <style name="Base.Theme.MangaTranslator" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">?attr/colorAccent</item>
+        <item name="colorOnPrimary">?attr/surfaceColor</item>
+        <item name="colorPrimaryContainer">?attr/buttonFillColor</item>
+        <item name="colorOnPrimaryContainer">?attr/buttonTextColor</item>
+        <item name="colorSecondary">?attr/colorAccent</item>
+        <item name="colorOnSecondary">?attr/surfaceColor</item>
+        <item name="colorSecondaryContainer">?attr/buttonFillColor</item>
+        <item name="colorOnSecondaryContainer">?attr/buttonTextColor</item>
+        <item name="colorOnBackground">?attr/dialogTextColor</item>
+        <item name="colorSurface">?attr/surfaceColor</item>
+        <item name="colorSurfaceContainer">?attr/surfaceColor</item>
+        <item name="colorSurfaceContainerHigh">?attr/surfaceAltColor</item>
+        <item name="colorSurfaceContainerHighest">?attr/surfaceAltColor</item>
+        <item name="colorSurfaceVariant">?attr/surfaceAltColor</item>
+        <item name="colorOnSurface">?attr/dialogTextColor</item>
+        <item name="colorOnSurfaceVariant">?attr/mutedTextColor</item>
+        <item name="colorOutline">?attr/outlineColor</item>
+        <item name="colorOutlineVariant">?attr/outlineColor</item>
+        <item name="android:textColorPrimary">?attr/dialogTextColor</item>
+        <item name="android:textColorSecondary">?attr/mutedTextColor</item>
+        <item name="android:windowBackground">?android:attr/colorBackground</item>
+        <item name="android:navigationBarColor">?attr/surfaceColor</item>
+        <item name="materialButtonStyle">@style/Widget.MangaTranslator.Button</item>
+        <item name="alertDialogTheme">@style/ThemeOverlay.MangaTranslator.AlertDialog</item>
+        <item name="android:alertDialogTheme">@style/ThemeOverlay.MangaTranslator.AlertDialog</item>
+    </style>
+
+    <style name="Theme.MangaTranslator" parent="Base.Theme.MangaTranslator">
         <item name="colorAccent">@color/light_accent</item>
         <item name="android:colorBackground">@color/light_base</item>
         <item name="surfaceColor">@color/light_surface</item>
@@ -15,21 +42,12 @@
         <item name="mutedTextColor">@color/light_muted_text</item>
         <item name="heroStartColor">@color/light_hero_start</item>
         <item name="heroEndColor">@color/light_hero_end</item>
-        <item name="stickerAccentColor">@color/light_decor</item>
-        <item name="cardStripeColor">@color/light_hero_end</item>
         <item name="heroTextColor">@color/light_hero_text</item>
-        <item name="buttonStyle">@style/Widget.MangaTranslator.Button</item>
-        <item name="android:buttonStyle">@style/Widget.MangaTranslator.Button</item>
-        <item name="alertDialogTheme">@style/ThemeOverlay.MangaTranslator.AlertDialog</item>
-        <item name="android:alertDialogTheme">@style/ThemeOverlay.MangaTranslator.AlertDialog</item>
-        <item name="android:windowBackground">@color/light_base</item>
         <item name="android:statusBarColor">@color/light_hero_start</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
 
     <style name="Theme.MangaTranslator.Pastel" parent="Theme.MangaTranslator">
-        <item name="colorPrimary">@color/pastel_decor</item>
-        <item name="colorPrimaryDark">@color/pastel_decor</item>
         <item name="colorAccent">@color/pastel_accent</item>
         <item name="android:colorBackground">@color/pastel_base</item>
         <item name="surfaceColor">@color/pastel_surface</item>
@@ -43,18 +61,14 @@
         <item name="mutedTextColor">@color/pastel_button_text</item>
         <item name="heroStartColor">@color/pastel_decor</item>
         <item name="heroEndColor">@color/pastel_surface</item>
-        <item name="stickerAccentColor">@color/pastel_accent</item>
-        <item name="cardStripeColor">@color/pastel_decor</item>
         <item name="heroTextColor">@color/pastel_hero_text</item>
-        <item name="android:windowBackground">@color/pastel_base</item>
         <item name="android:statusBarColor">@color/pastel_decor</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
 
     <style name="Theme.MangaTranslator.DeepSea" parent="Theme.MangaTranslator">
-        <item name="colorPrimary">@color/deep_sea_decor</item>
-        <item name="colorPrimaryDark">@color/deep_sea_decor</item>
         <item name="colorAccent">@color/deep_sea_accent</item>
+        <item name="colorError">@color/m3_sys_color_dark_error</item>
         <item name="android:colorBackground">@color/deep_sea_base</item>
         <item name="surfaceColor">@color/deep_sea_surface</item>
         <item name="surfaceAltColor">@color/deep_sea_decor</item>
@@ -67,18 +81,12 @@
         <item name="mutedTextColor">@color/deep_sea_button_text</item>
         <item name="heroStartColor">@color/deep_sea_surface</item>
         <item name="heroEndColor">@color/deep_sea_decor</item>
-        <item name="stickerAccentColor">@color/deep_sea_button_text</item>
-        <item name="cardStripeColor">@color/deep_sea_card_stripe</item>
         <item name="heroTextColor">@color/deep_sea_hero_text</item>
-        <item name="android:windowBackground">@color/deep_sea_base</item>
         <item name="android:statusBarColor">@color/deep_sea_decor</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
 
-
     <style name="Theme.MangaTranslator.Retro" parent="Theme.MangaTranslator">
-        <item name="colorPrimary">@color/retro_title_bar</item>
-        <item name="colorPrimaryDark">@color/retro_title_bar</item>
         <item name="colorAccent">@color/retro_title_bar</item>
         <item name="android:colorBackground">@color/retro_desktop</item>
         <item name="surfaceColor">@color/retro_surface</item>
@@ -92,52 +100,43 @@
         <item name="mutedTextColor">@color/retro_muted_text</item>
         <item name="heroStartColor">@color/retro_title_bar</item>
         <item name="heroEndColor">@color/retro_title_bar</item>
-        <item name="stickerAccentColor">@color/retro_highlight</item>
-        <item name="cardStripeColor">@color/retro_title_bar</item>
         <item name="heroTextColor">@color/retro_highlight</item>
-        <item name="android:windowBackground">@color/retro_desktop</item>
         <item name="android:statusBarColor">@color/retro_title_bar</item>
-        <item name="android:navigationBarColor">@color/retro_button</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
 
     <style name="Theme.MangaTranslator.Custom.Light" parent="Theme.MangaTranslator">
-        <item name="colorPrimary">@color/custom_light_foreground</item>
-        <item name="colorPrimaryDark">@color/custom_light_foreground</item>
-        <item name="colorAccent">@color/custom_light_foreground</item>
+        <item name="colorAccent">@color/light_accent</item>
+        <item name="android:colorBackground">@color/light_base</item>
         <item name="surfaceColor">@color/light_surface</item>
         <item name="surfaceAltColor">@color/light_surface_alt</item>
         <item name="buttonFillColor">@color/light_button</item>
         <item name="buttonFillPressedColor">@color/light_decor</item>
-        <item name="buttonTextColor">@color/custom_light_foreground</item>
+        <item name="buttonTextColor">@color/light_button_text</item>
         <item name="dialogTextColor">@color/custom_light_foreground</item>
         <item name="dialogHintTextColor">@color/custom_light_muted</item>
         <item name="outlineColor">@color/custom_light_outline</item>
         <item name="mutedTextColor">@color/custom_light_muted</item>
         <item name="heroStartColor">@color/light_decor</item>
         <item name="heroEndColor">@color/light_hero_end</item>
-        <item name="stickerAccentColor">@color/light_decor</item>
         <item name="heroTextColor">@color/light_hero_text</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
 
     <style name="Theme.MangaTranslator.Custom.Dark" parent="Theme.MangaTranslator">
-        <item name="colorPrimary">@color/custom_dark_foreground</item>
-        <item name="colorPrimaryDark">@color/custom_dark_foreground</item>
-        <item name="colorAccent">@color/custom_dark_foreground</item>
+        <item name="colorAccent">@color/dark_decor</item>
+        <item name="android:colorBackground">@color/dark_base</item>
         <item name="surfaceColor">@color/dark_surface</item>
         <item name="surfaceAltColor">@color/dark_surface_alt</item>
         <item name="buttonFillColor">@color/dark_button</item>
         <item name="buttonFillPressedColor">@color/dark_decor</item>
-        <item name="buttonTextColor">@color/custom_dark_foreground</item>
+        <item name="buttonTextColor">@color/dark_button_text</item>
         <item name="dialogTextColor">@color/custom_dark_foreground</item>
         <item name="dialogHintTextColor">@color/custom_dark_muted</item>
         <item name="outlineColor">@color/custom_dark_outline</item>
         <item name="mutedTextColor">@color/custom_dark_muted</item>
         <item name="heroStartColor">@color/dark_decor</item>
         <item name="heroEndColor">@color/dark_hero_end</item>
-        <item name="stickerAccentColor">@color/dark_decor</item>
-        <item name="cardStripeColor">@color/dark_hero_end</item>
         <item name="heroTextColor">@color/dark_hero_text</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>

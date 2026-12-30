@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/reading_root"
     android:layout_width="match_parent"
@@ -54,137 +55,145 @@
     </com.manga.translate.reader.ReadingScrollView>
 
     <LinearLayout
+        android:id="@+id/reading_empty_hint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <androidx.appcompat.widget.AppCompatImageView
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_nav_reading"
+            app:tint="?attr/colorAccent" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:gravity="center"
+            android:text="@string/reading_empty"
+            android:textAppearance="@style/TextAppearance.Material3.BodyLarge"
+            android:textColor="?attr/mutedTextColor" />
+    </LinearLayout>
+
+    <LinearLayout
         android:id="@+id/reading_page_info"
-        android:clickable="true"
-        android:focusable="true"
-        android:contentDescription="@string/reading_page_jump_title"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|start"
-        android:layout_margin="12dp"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="8dp"
         android:background="@drawable/bg_reader_label"
-        android:padding="9dp"
+        android:clickable="true"
+        android:contentDescription="@string/reading_page_jump_title"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:minHeight="48dp"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
         android:visibility="gone">
 
         <TextView
             android:id="@+id/reading_book_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:maxLines="1"
             android:ellipsize="middle"
-            android:textColor="#FFFFFFFF"
-            android:textSize="12sp" />
+            android:maxLines="1"
+            android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+            android:textColor="@android:color/white" />
 
         <TextView
             android:id="@+id/reading_page_number"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:maxLines="1"
             android:paddingStart="4dp"
             android:paddingEnd="0dp"
-            android:maxLines="1"
-            android:textColor="#FFFFFFFF"
-            android:textSize="12sp" />
+            android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+            android:textColor="@android:color/white" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/reading_empty_hint"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:gravity="center"
-        android:text="@string/reading_empty"
-        android:textColor="?attr/mutedTextColor"
-        android:textSize="14sp" />
-
-    <LinearLayout
+    <com.google.android.material.floatingtoolbar.FloatingToolbarLayout
         android:id="@+id/reading_edit_controls"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        style="@style/Widget.MangaTranslator.ReaderToolbar"
+        android:elevation="0dp"
+        app:backgroundTint="@android:color/transparent"
         android:layout_gravity="top|end"
         android:layout_margin="12dp"
-        android:background="@drawable/bg_reader_label"
-        android:orientation="horizontal"
-        android:padding="6dp"
         android:visibility="gone">
 
-        <ImageButton
-            android:id="@+id/reading_add_button"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:layout_marginEnd="6dp"
-            android:background="@android:color/transparent"
-            android:contentDescription="@string/reading_add_bubble"
-            android:padding="6dp"
-            android:scaleType="centerInside"
-            android:src="@android:drawable/ic_input_add" />
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_reader_label"
+            android:orientation="horizontal">
 
-        <ImageButton
-            android:id="@+id/reading_clear_button"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:layout_marginEnd="6dp"
-            android:background="@android:color/transparent"
-            android:contentDescription="@string/reading_clear_bubbles"
-            android:padding="6dp"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_delete_outline"
-            android:visibility="gone" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/reading_add_button"
+                style="@style/Widget.MangaTranslator.ReaderAction"
+                android:contentDescription="@string/reading_add_bubble"
+                android:visibility="gone"
+                app:icon="@drawable/ic_bubble_plus" />
 
-        <ImageButton
-            android:id="@+id/reading_edit_button"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:background="@android:color/transparent"
-            android:contentDescription="@string/reading_edit_bubbles"
-            android:padding="6dp"
-            android:scaleType="centerInside"
-            android:src="@android:drawable/ic_menu_edit" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/reading_clear_button"
+                style="@style/Widget.MangaTranslator.ReaderAction"
+                android:contentDescription="@string/reading_clear_bubbles"
+                android:visibility="gone"
+                app:icon="@drawable/ic_delete_outline" />
 
-        <ImageButton
-            android:id="@+id/reading_cancel_edit_button"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:layout_marginStart="6dp"
-            android:background="@android:color/transparent"
-            android:contentDescription="@string/reading_cancel_edit"
-            android:padding="6dp"
-            android:scaleType="centerInside"
-            android:src="@android:drawable/ic_menu_close_clear_cancel"
-            android:visibility="gone" />
-    </LinearLayout>
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/reading_typeset_button"
+                style="@style/Widget.MangaTranslator.ReaderAction"
+                android:contentDescription="@string/typeset_page"
+                android:visibility="gone"
+                app:icon="@drawable/ic_reader_crop" />
 
-    <LinearLayout
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/reading_edit_button"
+                style="@style/Widget.MangaTranslator.ReaderAction"
+                android:contentDescription="@string/reading_edit_bubbles"
+                app:icon="@drawable/ic_selection_edit" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/reading_cancel_edit_button"
+                style="@style/Widget.MangaTranslator.ReaderAction"
+                android:contentDescription="@string/reading_cancel_edit"
+                android:visibility="gone"
+                app:icon="@drawable/ic_selection_close" />
+        </LinearLayout>
+    </com.google.android.material.floatingtoolbar.FloatingToolbarLayout>
+
+    <com.google.android.material.floatingtoolbar.FloatingToolbarLayout
         android:id="@+id/reading_bubble_size_floating_controls"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        style="@style/Widget.MangaTranslator.ReaderToolbar"
         android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="18dp"
-        android:background="@drawable/bg_reader_label"
-        android:orientation="horizontal"
-        android:padding="6dp"
+        android:layout_marginBottom="16dp"
         android:visibility="gone">
 
-        <ImageButton
-            android:id="@+id/reading_bubble_size_minus"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_marginEnd="6dp"
-            android:background="@android:color/transparent"
-            android:contentDescription="@string/reading_bubble_size_minus"
-            android:padding="6dp"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_bubble_minus" />
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
 
-        <ImageButton
-            android:id="@+id/reading_bubble_size_plus"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="@android:color/transparent"
-            android:contentDescription="@string/reading_bubble_size_plus"
-            android:padding="6dp"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_bubble_plus" />
-    </LinearLayout>
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/reading_bubble_size_minus"
+                style="@style/Widget.MangaTranslator.ReaderAction"
+                android:contentDescription="@string/reading_bubble_size_minus"
+                app:icon="@drawable/ic_bubble_minus" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/reading_bubble_size_plus"
+                style="@style/Widget.MangaTranslator.ReaderAction"
+                android:contentDescription="@string/reading_bubble_size_plus"
+                app:icon="@drawable/ic_bubble_plus" />
+        </LinearLayout>
+    </com.google.android.material.floatingtoolbar.FloatingToolbarLayout>
 
 </FrameLayout>

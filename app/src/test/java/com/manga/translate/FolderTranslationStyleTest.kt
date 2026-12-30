@@ -11,6 +11,7 @@ import com.manga.translate.network.PayloadBuilder
 import com.manga.translate.settings.ApiSettings
 import com.manga.translate.settings.SettingsStore
 import com.manga.translate.platform.PromptAssetResolver
+import com.manga.translate.storage.BackupLibraryPreferences
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -43,10 +44,11 @@ class FolderTranslationStyleTest {
 
             assertFalse(gateway.isTypesettingEnabled(folder))
             gateway.setTypesettingEnabled(folder, true)
-            gateway.clearObsoleteTypesettingFlags()
+            val upgraded = BackupLibraryPreferences.library(prefs.all)
             TypesetOverlays.clearObsoleteCaches(root)
 
-            assertFalse(prefs.contains(legacyKey))
+            assertFalse(upgraded.containsKey(legacyKey))
+            assertEquals(prefs.all - legacyKey, upgraded)
             assertFalse(old.exists())
             assertTrue(patch.isFile)
             assertTrue(unrelated.isDirectory)

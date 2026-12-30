@@ -64,6 +64,7 @@ internal class PendingBubbleRetranslator(
             )
         }
 
+        if (coroutineContext[ImageUploadApproval]?.matches(imageFile) == false) return@withContext null
         val cropSource = PipelineBitmapDecoder.openCropSource(imageFile) ?: run {
             AppLogger.log(logTag, "Refill skipped: failed to open crop source for ${imageFile.name}")
             return@withContext null

@@ -25,7 +25,7 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <androidx.appcompat.widget.AppCompatButton
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/about_dialog_cancel"
             style="@style/Widget.MangaTranslator.DialogActionButton"
             android:layout_width="0dp"
@@ -34,7 +34,7 @@
             android:layout_weight="1"
             android:text="@android:string/cancel" />
 
-        <androidx.appcompat.widget.AppCompatButton
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/about_dialog_open_project"
             style="@style/Widget.MangaTranslator.DialogActionButton"
             android:layout_width="0dp"
@@ -44,7 +44,7 @@
             android:layout_weight="1"
             android:text="@string/about_open_project" />
 
-        <androidx.appcompat.widget.AppCompatButton
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/about_dialog_view_updates"
             style="@style/Widget.MangaTranslator.DialogActionButton"
             android:layout_width="0dp"

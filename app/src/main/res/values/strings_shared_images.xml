@@ -1,0 +1,8 @@
+<resources>
+    <string name="shared_folder">分享的图片</string>
+    <string name="shared_new">新建分享图片文件夹</string>
+    <string name="shared_copying">正在本地检查并导入图片…</string>
+    <string name="shared_added">已导入 %1$d 张图片，重复项已跳过</string>
+    <string name="shared_select">将 %1$d 张图片导入本地目录</string>
+    <string name="shared_error">分享导入失败。请检查读取权限和剩余空间。限 100 张 JPG、PNG 或 WebP，每张不超过 64 MiB，总计不超过 512 MiB。</string>
+</resources>

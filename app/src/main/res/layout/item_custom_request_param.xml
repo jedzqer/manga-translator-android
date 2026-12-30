@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginBottom="10dp"
-    android:background="@drawable/bg_dialog_card"
+    android:background="@drawable/bg_soft_panel"
     android:orientation="vertical"
     android:padding="14dp">
 
@@ -22,7 +22,7 @@
             android:textAppearance="@style/Widget.MangaTranslator.SectionLabel"
             android:textColor="?attr/colorAccent" />
 
-        <androidx.appcompat.widget.SwitchCompat
+        <com.google.android.material.materialswitch.MaterialSwitch
             android:id="@+id/custom_request_param_enabled_switch"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fx_original">Show original</string>
+    <string name="fx_translation">Show translation</string>
+    <string name="fx_history">Recent translations (this session)</string>
+    <string name="fx_empty">No translations this session</string>
+    <string name="fx_clear">Clear history</string>
+    <string name="fx_auto">Translate when still</string>
+    <string name="fx_stop">Stop auto-translation</string>
+    <string name="fx_warning">Check the selected area first. It will be monitored even after switching apps. Each settled screen may send text or images to your provider, incur charges and use more battery. Stop from the menu, clear the overlay or lock the screen.</string>
+    <string name="fx_language">Source language</string>
+    <string name="fx_no_frame">No new frame. Bring the shared app to the foreground and try again.</string>
+</resources>

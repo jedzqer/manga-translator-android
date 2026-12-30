@@ -20,7 +20,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
-import androidx.core.view.doOnLayout
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
@@ -39,12 +38,13 @@ import androidx.recyclerview.widget.SimpleItemAnimator
 import com.manga.translate.R
 import com.manga.translate.app.MainActivity
 import com.manga.translate.app.MainPagerAdapter
+import com.manga.translate.settings.ui.BACKUP_IMPORTED
+import com.manga.translate.settings.ui.SETUP_REQUEST
 import com.manga.translate.background.TranslationKeepAliveService
 import com.manga.translate.databinding.FragmentLibraryBinding
 import com.manga.translate.di.appContainer
 import com.manga.translate.floating.FloatingBallOverlayService
 import com.manga.translate.model.FolderItem
-import com.manga.translate.model.FolderStatus
 import com.manga.translate.model.ImageItem
 import com.manga.translate.model.PageTranslationStatus
 import com.manga.translate.model.TranslationLanguage
@@ -55,6 +55,8 @@ import com.manga.translate.platform.showWithScrollableMessage
 import com.manga.translate.reader.ReadingSessionViewModel
 import com.manga.translate.translation.FolderTranslationTaskFactory
 import com.manga.translate.storage.TranslationTaskPersistence
+import com.manga.translate.background.translationQueue
+import com.manga.translate.translation.Recovery
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -73,7 +75,7 @@ class LibraryFragment : Fragment() {
     private val pageViewModel: LibraryViewModel by viewModels {
         viewModelFactory { initializer {
             LibraryViewModel(createSavedStateHandle(), appContainer.libraryRepository,
-                appContainer.libraryPreferencesGateway, appContainer.translationStore)
+                appContainer.libraryPreferencesGateway, appContainer.translationStore, appContainer.translationProgressStore)
         } }
     }
     private val errorController by lazy { LibraryErrorController(this, dialogs) }
@@ -116,14 +118,11 @@ class LibraryFragment : Fragment() {
         get() = pageViewModel.pendingArchiveImportCollection
         set(value) { pageViewModel.pendingArchiveImportCollection = value }
     private var isFolderTransitionRunning: Boolean = false
-    private var isFolderTopBarVisible: Boolean = true
-    private var lastFolderDetailScrollY: Int = 0
-    private var folderTopBarScrollAccumulated: Int = 0
-    private var folderDetailContentBaseTopPadding: Int = 0
     private var activeFolderFilter: FolderFilter?
         get() = pageViewModel.state.value.filter
         set(value) = pageViewModel.setFilter(value)
     private var pendingFloatingTranslateLanguage: TranslationLanguage? = null
+    private var pendingFloatingRoute: String? = null
     private val modelErrorController by lazy(LazyThreadSafetyMode.NONE) {
         ModelErrorDialogController(this, dialogs)
     }
@@ -422,17 +421,30 @@ class LibraryFragment : Fragment() {
     ) { result ->
         if (!isAdded) return@registerForActivityResult
         val data = result.data
-        if (result.resultCode == android.app.Activity.RESULT_OK && data != null) {
+        val selected = pendingFloatingTranslateLanguage
+        if (result.resultCode == android.app.Activity.RESULT_OK && data != null && selected != null) {
             startFloatingTranslateEntry(
                 resultCode = result.resultCode,
                 resultData = data,
-                language = pendingFloatingTranslateLanguage ?: defaultFloatingTranslateLanguage()
+                language = selected
             )
             pendingFloatingTranslateLanguage = null
             return@registerForActivityResult
         }
         pendingFloatingTranslateLanguage = null
         showScreenCapturePermissionFailedDialog()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        pendingFloatingTranslateLanguage = savedInstanceState?.getString("floatingLanguage")?.let(TranslationLanguage::fromPref)
+        pendingFloatingRoute = savedInstanceState?.getString("floatingOcrRoute")
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("floatingLanguage", pendingFloatingTranslateLanguage?.prefValue)
+        outState.putString("floatingOcrRoute", pendingFloatingRoute)
     }
 
     override fun onCreateView(
@@ -446,6 +458,14 @@ class LibraryFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        parentFragmentManager.setFragmentResultListener(BACKUP_IMPORTED, viewLifecycleOwner) { _, _ ->
+            updateLibrarySortControl()
+            loadFolders()
+        }
+        parentFragmentManager.setFragmentResultListener(SharedImages.RESULT, viewLifecycleOwner) { _, result ->
+            val folder = File(requireNotNull(result.getString("folder")))
+            showFolderDetail(folder, folder.parentFile?.takeIf(repository::isCollectionFolder))
+        }
         LibraryUiBridge.register(uiCallbacks)
         preferencesGateway = appContainer.libraryPreferencesGateway
         stopObservingTypesetting = preferencesGateway.observeTypesettingChanges { folder ->
@@ -465,8 +485,6 @@ class LibraryFragment : Fragment() {
             imageAdapter = imageAdapter,
             translationStore = translationStore,
             ocrStore = ocrStore,
-            repository = repository,
-            preferencesGateway = preferencesGateway,
             ui = uiCallbacks,
             dialogs = dialogs,
             bindingProvider = { _binding },
@@ -510,8 +528,6 @@ class LibraryFragment : Fragment() {
                 }
             }
         }
-        setupFolderTopBarOverlay()
-        setupFolderDetailScrollBehavior()
 
         binding.addFolderFab.setOnClickListener { showCreateEntryDialog() }
         binding.importEhviewerButton.setOnClickListener { importFromEhViewer() }
@@ -522,16 +538,34 @@ class LibraryFragment : Fragment() {
                 arrayOf(
                     "application/vnd.comicbook+zip",
                     "application/x-cbz",
+                    "application/vnd.rar",
+                    "application/x-rar-compressed",
+                    "application/x-rar",
+                    "application/vnd.comicbook-rar",
+                    "application/x-cbr",
+                    "application/x-7z-compressed",
+                    "application/octet-stream",
                     "application/zip",
                     "application/pdf"
                 )
             )
         }
         binding.tutorialButton.setOnClickListener { openTutorial() }
-        if (!settingsStore.hasShownTutorialPrompt()) {
-            settingsStore.markTutorialPromptShown()
+        if (activity?.intent?.action == Intent.ACTION_MAIN && !settingsStore.hasShownTutorialPrompt()) {
             view.post {
-                if (isAdded && _binding != null) openTutorial()
+                if (!isAdded || _binding?.root !== view || activity?.intent?.action != Intent.ACTION_MAIN ||
+                    settingsStore.hasShownTutorialPrompt()) return@post
+                settingsStore.markTutorialPromptShown()
+                if (settingsStore.aiCatalog.load().providers.isNotEmpty()) return@post
+                AlertDialog.Builder(requireContext())
+                    .setTitle(R.string.setup_guide)
+                    .setMessage(R.string.setup_welcome)
+                    .setPositiveButton(R.string.setup_guide) { _, _ ->
+                        parentFragmentManager.setFragmentResult(SETUP_REQUEST, Bundle())
+                        (activity as? MainActivity)?.switchToTab(MainPagerAdapter.SETTINGS_INDEX)
+                    }
+                    .setNegativeButton(R.string.setup_skip, null)
+                    .show()
             }
         }
         listOf(
@@ -548,14 +582,21 @@ class LibraryFragment : Fragment() {
         binding.librarySortField.setOnClickListener { toggleLibrarySortField() }
         binding.librarySortOrder.setOnClickListener { toggleLibrarySortOrder() }
         updateLibrarySortControl()
-        binding.folderBackButton.setOnClickListener { navigateBackFromDetail() }
+        binding.folderToolbar.setNavigationOnClickListener { navigateBackFromDetail() }
         binding.folderAddImages.setOnClickListener { handleAddContentClick() }
         binding.folderCollectionAddChapter.setOnClickListener { handleAddContentClick() }
         binding.folderImportChapters.setOnClickListener { importChildChapters() }
         binding.folderExportCollection.setOnClickListener { exportCollection() }
-        binding.folderTranslateCollection.setOnClickListener { translateFolder() }
         binding.folderExport.setOnClickListener { exportFolder() }
         binding.folderTypeset.setOnClickListener { toggleFolderTypesetting() }
+        fun showStatus(folder: File?) {
+            TranslationStatusDialog(requireContext(), viewLifecycleOwner, pageViewModel, folder, ::recoverFolder) { image ->
+                exitActiveSelectionMode()
+                launchReader(image, reload = true)
+            }.show()
+        }
+        binding.libraryTranslationStatus.setOnClickListener { showStatus(null) }
+        binding.translationStatus.setOnClickListener { currentFolder?.let(::showStatus) }
         binding.folderTranslate.setOnClickListener { translateFolder() }
         binding.folderRead.setOnClickListener { startReading() }
         binding.folderCollectionRead.setOnClickListener { startReading() }
@@ -703,6 +744,13 @@ class LibraryFragment : Fragment() {
             }
         }
         viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                pageViewModel.languageHints.collect(requireContext()) { scope ->
+                    currentFolder?.takeIf { repository.resolveSettingsFolder(it) == scope }?.let(::updateLanguageSettingButton)
+                }
+            }
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     var rendered: LibraryPageState? = null
@@ -720,6 +768,13 @@ class LibraryFragment : Fragment() {
                             (previous == null || previous.contentRevision != state.contentRevision || previous.folder != state.folder)) {
                             renderFolderContent(state.folder, state.content, state.contentRevision)
                         }
+                    }
+                }
+                launch {
+                    translationQueue.state.collect { queue ->
+                        val label = queue.countedLabel(requireContext(), R.string.translation_status)
+                        binding.libraryTranslationStatus.text = label
+                        binding.translationStatus.text = label
                     }
                 }
                 launch {
@@ -808,8 +863,7 @@ class LibraryFragment : Fragment() {
     }
 
     private fun showFloatingTranslateLanguageDialog() {
-        val ocrSettings = settingsStore.loadOcrApiSettings()
-        val supportedLanguages = TranslationLanguage.supportedForOcr(ocrSettings.useLocalOcr)
+        val supportedLanguages = TranslationLanguage.entries
         val currentLanguage = pendingFloatingTranslateLanguage
             ?: defaultFloatingTranslateLanguage()
         dialogs.showLanguageSettingConfirmDialog(
@@ -818,10 +872,15 @@ class LibraryFragment : Fragment() {
             currentLanguage = currentLanguage,
             layoutMode = settingsStore.loadFloatingBubbleRenderSettings().layoutMode
         ) { selectedLanguage, layoutMode ->
-            settingsStore.saveFloatingBubbleRenderSettings(
-                settingsStore.loadFloatingBubbleRenderSettings().copy(layoutMode = layoutMode)
-            )
-            launchScreenCapturePermissionRequest(selectedLanguage)
+            val vl = settingsStore.loadFloatingTranslateApiSettings().useVlDirectTranslate
+            val route = com.manga.translate.ocr.OcrCapabilities(settingsStore).route(selectedLanguage, vl)
+            confirmSelections(requireContext(), listOf(OcrSelection(selectedLanguage, vl))) {
+                pendingFloatingRoute = route.name
+                settingsStore.saveFloatingBubbleRenderSettings(
+                    settingsStore.loadFloatingBubbleRenderSettings().copy(layoutMode = layoutMode)
+                )
+                launchScreenCapturePermissionRequest(selectedLanguage)
+            }
         }
     }
 
@@ -845,6 +904,7 @@ class LibraryFragment : Fragment() {
                 putExtra(FloatingBallOverlayService.EXTRA_RESULT_CODE, resultCode)
                 putExtra(FloatingBallOverlayService.EXTRA_RESULT_DATA, resultData)
                 putExtra(FloatingBallOverlayService.EXTRA_LANGUAGE, language.prefValue)
+                putExtra(FloatingBallOverlayService.EXTRA_OCR_ROUTE, pendingFloatingRoute)
             }
         )
         val homeIntent = Intent(Intent.ACTION_MAIN).apply {
@@ -890,7 +950,6 @@ class LibraryFragment : Fragment() {
         persistCurrentFolderDetailScroll()
         pendingFolderScrollRestore = null
         pageViewModel.navigate(null)
-        resetFolderTopBar(forceVisible = true)
         uiCallbacks.clearFolderStatus()
         if (!restoring) {
             exitActiveSelectionMode()
@@ -914,8 +973,7 @@ class LibraryFragment : Fragment() {
         binding.folderDetailScroll.stopNestedScroll()
         val targetScrollY = folderDetailScrollPositions[folder.absolutePath] ?: 0
         binding.folderDetailScroll.scrollTo(0, targetScrollY)
-        lastFolderDetailScrollY = targetScrollY
-        resetFolderTopBar(forceVisible = true)
+        binding.folderTopBar.setExpanded(true, false)
         binding.folderTitle.text = buildFolderTitle(folder)
         binding.folderFullTranslateSwitch.isChecked = preferencesGateway.isFullTranslateEnabled(folder)
         binding.folderGlossaryProcessingSwitch.isChecked =
@@ -967,10 +1025,11 @@ class LibraryFragment : Fragment() {
         outgoing.translationY = 0f
 
         if (showDetail) {
-            binding.addFolderFab.animate()
+            val fab = binding.addFolderFab
+            fab.animate()
                 .alpha(0f)
                 .setDuration(120L)
-                .withEndAction { binding.addFolderFab.visibility = View.GONE }
+                .withEndAction { fab.visibility = View.GONE }
                 .start()
         } else {
             binding.addFolderFab.visibility = View.VISIBLE
@@ -1030,7 +1089,6 @@ class LibraryFragment : Fragment() {
         binding.libraryListContainer.animate().cancel()
         binding.folderDetailContainer.animate().cancel()
         binding.addFolderFab.animate().cancel()
-        resetFolderTopBar(forceVisible = true)
         binding.libraryListContainer.visibility = View.VISIBLE
         binding.libraryListContainer.alpha = 1f
         binding.libraryListContainer.translationY = 0f
@@ -1041,94 +1099,6 @@ class LibraryFragment : Fragment() {
         binding.addFolderFab.alpha = 1f
         binding.addFolderFab.translationY = 0f
         isFolderTransitionRunning = false
-    }
-
-    private fun setupFolderDetailScrollBehavior() {
-        val threshold = (resources.displayMetrics.density * 20).toInt().coerceAtLeast(1)
-        binding.folderDetailScroll.setOnScrollChangeListener { _, _, scrollY, _, _ ->
-            if (!binding.folderDetailContainer.isVisible) {
-                lastFolderDetailScrollY = scrollY
-                return@setOnScrollChangeListener
-            }
-            val delta = scrollY - lastFolderDetailScrollY
-            lastFolderDetailScrollY = scrollY
-            if (scrollY <= 0) {
-                folderTopBarScrollAccumulated = 0
-                setFolderTopBarVisible(true)
-                return@setOnScrollChangeListener
-            }
-            if (delta == 0) return@setOnScrollChangeListener
-            val sameDirection =
-                (delta > 0 && folderTopBarScrollAccumulated > 0) ||
-                    (delta < 0 && folderTopBarScrollAccumulated < 0)
-            folderTopBarScrollAccumulated = if (folderTopBarScrollAccumulated == 0 || sameDirection) {
-                folderTopBarScrollAccumulated + delta
-            } else {
-                delta
-            }
-            if (folderTopBarScrollAccumulated >= threshold) {
-                setFolderTopBarVisible(false)
-                folderTopBarScrollAccumulated = 0
-            } else if (folderTopBarScrollAccumulated <= -threshold) {
-                setFolderTopBarVisible(true)
-                folderTopBarScrollAccumulated = 0
-            }
-        }
-    }
-
-    private fun setupFolderTopBarOverlay() {
-        folderDetailContentBaseTopPadding = binding.folderDetailContent.paddingTop
-        binding.folderTopBar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            if (_binding == null) return@addOnLayoutChangeListener
-            updateFolderDetailContentTopInset()
-        }
-        binding.folderTopBar.doOnLayout {
-            if (_binding == null) return@doOnLayout
-            updateFolderDetailContentTopInset()
-        }
-    }
-
-    private fun updateFolderDetailContentTopInset() {
-        val topBar = binding.folderTopBar
-        topBar.bringToFront()
-        val content = binding.folderDetailContent
-        val targetTopPadding = folderDetailContentBaseTopPadding + topBar.height
-        if (content.paddingTop == targetTopPadding) return
-        content.setPadding(
-            content.paddingLeft,
-            targetTopPadding,
-            content.paddingRight,
-            content.paddingBottom
-        )
-    }
-
-    private fun resetFolderTopBar(forceVisible: Boolean) {
-        lastFolderDetailScrollY = binding.folderDetailScroll.scrollY
-        folderTopBarScrollAccumulated = 0
-        if (forceVisible) {
-            binding.folderTopBar.doOnLayout {
-                if (_binding == null) return@doOnLayout
-                setFolderTopBarVisible(true, immediate = true)
-            }
-        }
-    }
-
-    private fun setFolderTopBarVisible(visible: Boolean, immediate: Boolean = false) {
-        if (isFolderTopBarVisible == visible && !immediate) return
-        isFolderTopBarVisible = visible
-        val topBar = binding.folderTopBar
-        topBar.animate().cancel()
-        topBar.bringToFront()
-        if (immediate) {
-            topBar.alpha = if (visible) 1f else 0f
-            topBar.translationY = if (visible) 0f else -topBar.height.toFloat()
-            return
-        }
-        topBar.animate()
-            .alpha(if (visible) 1f else 0f)
-            .translationY(if (visible) 0f else -topBar.height.toFloat())
-            .setDuration(180L)
-            .start()
     }
 
     private fun loadFolders() = pageViewModel.loadFolders()
@@ -1205,8 +1175,7 @@ class LibraryFragment : Fragment() {
         val folder = currentFolder ?: return
         if (pendingFolderScrollRestore == folder.absolutePath) return
         val views = _binding ?: return
-        val scrollY = _binding?.folderDetailScroll?.scrollY ?: lastFolderDetailScrollY
-        folderDetailScrollPositions[folder.absolutePath] = scrollY.coerceAtLeast(0)
+        folderDetailScrollPositions[folder.absolutePath] = views.folderDetailScroll.scrollY.coerceAtLeast(0)
         val list = if (views.folderChapterList.isVisible) views.folderChapterList else views.folderImageList
         list.layoutManager?.onSaveInstanceState()?.let { folderListStates[folder.absolutePath] = it }
     }
@@ -1227,8 +1196,6 @@ class LibraryFragment : Fragment() {
             ) return@doOnNextLayout
             val scrollY = folderDetailScrollPositions[folder.absolutePath] ?: 0
             binding.folderDetailScroll.scrollTo(0, scrollY)
-            lastFolderDetailScrollY = binding.folderDetailScroll.scrollY
-            resetFolderTopBar(forceVisible = true)
             pendingFolderScrollRestore = null
         }
         list.requestLayout()
@@ -1327,7 +1294,6 @@ class LibraryFragment : Fragment() {
                 Toast.makeText(requireContext(), R.string.folder_create_failed, Toast.LENGTH_SHORT).show()
             } else {
                 AppLogger.log("Library", "Created chapter ${folder.name} in ${parent.name}")
-                preferencesGateway.invalidateCachedFolderStats(parent)
                 loadImages(parent)
                 loadFolders()
             }
@@ -1336,8 +1302,8 @@ class LibraryFragment : Fragment() {
 
     private fun addImagesToFolder(uris: List<Uri>) {
         val folder = currentFolder ?: return
-        val wasEmpty = repository.listImages(folder).isEmpty()
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+            val wasEmpty = repository.countImages(folder) == 0
             val added = importExportCoordinator.addImages(folder, uris)
             if (wasEmpty && added.isNotEmpty()) {
                 preferencesGateway.autoDetectAndSetReadingMode(folder, added)
@@ -1390,6 +1356,13 @@ class LibraryFragment : Fragment() {
                     arrayOf(
                         "application/vnd.comicbook+zip",
                         "application/x-cbz",
+                        "application/vnd.rar",
+                        "application/x-rar-compressed",
+                        "application/x-rar",
+                        "application/vnd.comicbook-rar",
+                        "application/x-cbr",
+                        "application/x-7z-compressed",
+                        "application/octet-stream",
                         "application/zip",
                         "application/pdf"
                     )
@@ -1491,7 +1464,6 @@ class LibraryFragment : Fragment() {
     }
 
     private fun confirmDeleteFolder(folder: File) {
-        val parentCollection = folder.parentFile?.takeIf(repository::isCollectionFolder)
         dialogs.confirmDeleteFolder(requireContext(), folder.name) {
             val deleted = repository.deleteFolder(folder)
             if (!deleted) {
@@ -1499,7 +1471,6 @@ class LibraryFragment : Fragment() {
                 Toast.makeText(requireContext(), R.string.folder_delete_failed, Toast.LENGTH_SHORT).show()
             } else {
                 preferencesGateway.clearFolderTreeSettings(folder)
-                parentCollection?.let(preferencesGateway::invalidateCachedFolderStats)
                 readingProgressStore.removeTree(folder)
                 AppLogger.log("Library", "Deleted folder ${folder.name}")
             }
@@ -1554,7 +1525,6 @@ class LibraryFragment : Fragment() {
     }
 
     private fun showMoveFolderPicker(folder: File) {
-        val sourceCollection = folder.parentFile?.takeIf(repository::isCollectionFolder)
         val collections = repository
             .listFolders(LibrarySortField.NAME, ascending = true)
             .filter { it.absolutePath != folder.absolutePath }
@@ -1572,8 +1542,8 @@ class LibraryFragment : Fragment() {
                 Toast.makeText(requireContext(), R.string.folder_move_failed, Toast.LENGTH_SHORT).show()
             } else {
                 AppLogger.log("Library", "Moved folder ${folder.name} -> ${targetCollection.name}/${moved.name}")
-                sourceCollection?.let(preferencesGateway::invalidateCachedFolderStats)
-                preferencesGateway.invalidateCachedFolderStats(targetCollection)
+                preferencesGateway.migrateFolderSettings(folder, moved)
+                readingProgressStore.migrateTree(folder, moved)
                 refreshFolderViewsAfterMutation(folder, moved)
             }
         }
@@ -1629,15 +1599,7 @@ class LibraryFragment : Fragment() {
 
     private fun toggleFolderTypesetting() {
         val folder = currentFolder ?: return
-        if (preferencesGateway.isTypesettingEnabled(folder)) {
-            preferencesGateway.setTypesettingEnabled(folder, false)
-            return
-        }
-        val title = getString(R.string.folder_typeset)
-        TranslationKeepAliveService.startTranslationTask(
-            requireContext(), TranslationTaskPersistence.forTypesetting(folder),
-            title = title, message = title, content = getString(R.string.typeset_rebuilding)
-        )
+        showTypesetDialog(requireContext(), folder)
     }
 
     private fun translateFolder() {
@@ -1650,23 +1612,31 @@ class LibraryFragment : Fragment() {
         runTranslation(folder, repository.listImages(folder), force = false)
     }
 
+    private fun recoverFolder(folder: File, recovery: Recovery) {
+        val factory = taskFactory
+        val repo = repository
+        viewLifecycleOwner.lifecycleScope.launch {
+            val descriptor = withContext(Dispatchers.IO) {
+                if (repo.isCollectionFolder(folder)) factory.buildCollectionDescriptor(folder, force = false)
+                else factory.buildFolderDescriptor(folder, repo.listImages(folder), force = false)
+            }
+            submitTranslations(listOf(descriptor.copy(recovery = recovery)))
+        }
+    }
+
+    private fun submitTranslations(tasks: List<com.manga.translate.storage.TranslationTaskDescriptor>) {
+        val context = requireContext()
+        confirmOcrRoute(context, tasks) {
+            TranslationKeepAliveService.startTranslationTask(context, it)
+        }
+    }
+
     private fun runTranslation(folder: File, images: List<File>, force: Boolean) {
-        _binding?.folderTranslate?.isEnabled = false
-        TranslationKeepAliveService.startTranslationTask(
-            requireContext(),
-            taskFactory.buildFolderDescriptor(folder, images, force)
-        )
+        submitTranslations(listOf(taskFactory.buildFolderDescriptor(folder, images, force)))
     }
 
     private fun runCollectionTranslation(collectionFolder: File, force: Boolean) {
-        _binding?.folderImportChapters?.isEnabled = false
-        _binding?.folderExportCollection?.isEnabled = false
-        _binding?.folderTranslateCollection?.isEnabled = false
-        _binding?.folderCollectionAddChapter?.isEnabled = false
-        TranslationKeepAliveService.startTranslationTask(
-            requireContext(),
-            taskFactory.buildCollectionDescriptor(collectionFolder, force)
-        )
+        submitTranslations(listOf(taskFactory.buildCollectionDescriptor(collectionFolder, force)))
     }
 
     private fun updateGlossaryProcessingSwitchState(folder: File) {
@@ -1868,9 +1838,9 @@ class LibraryFragment : Fragment() {
         launchReader(imageFile)
     }
 
-    private fun launchReader(imageFile: File?) {
+    private fun launchReader(imageFile: File?, reload: Boolean = false) {
         val folder = currentFolder ?: return
-        val cachedContent = pageViewModel.state.value.content as? FolderContent.Images
+        val cachedContent = if (reload) null else pageViewModel.state.value.content as? FolderContent.Images
         readingLaunchJob?.cancel()
         readingLaunchJob = viewLifecycleOwner.lifecycleScope.launch {
             val (isCollection, images) = withContext(Dispatchers.IO) {
@@ -1906,11 +1876,7 @@ class LibraryFragment : Fragment() {
     }
 
     private fun updateLanguageSettingButton(folder: File) {
-        val useLocalOcr = settingsStore.loadOcrApiSettings().useLocalOcr
-        val language = TranslationLanguage.resolveForOcr(
-            preferencesGateway.getTranslationLanguage(folder),
-            useLocalOcr
-        )
+        val language = preferencesGateway.getTranslationLanguage(folder)
         val displayName = language.displayName(requireContext())
         binding.folderLanguageSetting.text = getString(R.string.folder_language_setting, displayName)
     }
@@ -1931,16 +1897,18 @@ class LibraryFragment : Fragment() {
 
     private fun showLanguageSettingDialog() {
         val folder = currentFolder ?: return
-        val useLocalOcr = settingsStore.loadOcrApiSettings().useLocalOcr
         val currentLanguage = preferencesGateway.getTranslationLanguage(folder)
         dialogs.showLanguageSettingDialog(
             context = requireContext(),
-            languages = TranslationLanguage.supportedForOcr(useLocalOcr),
+            languages = TranslationLanguage.entries,
             currentLanguage = currentLanguage
         ) { selectedLanguage ->
-            preferencesGateway.setTranslationLanguage(folder, selectedLanguage)
-            updateLanguageSettingButton(folder)
-            AppLogger.log("Library", "Set language for ${folder.name}: ${selectedLanguage.name}")
+            val selection = OcrSelection(selectedLanguage, preferencesGateway.isVlDirectTranslateEnabled(folder),
+                preferencesGateway.isFullTranslateEnabled(folder))
+            confirmSelections(requireContext(), listOf(selection)) {
+                preferencesGateway.setTranslationLanguage(folder, selectedLanguage)
+                if (currentFolder == folder) updateLanguageSettingButton(folder)
+            }
         }
     }
 
@@ -1981,9 +1949,8 @@ class LibraryFragment : Fragment() {
         binding.folderCollectionActions.visibility = if (isCollection) View.VISIBLE else View.GONE
         binding.folderTypesetRow.isVisible = !isCollection
         binding.folderTypeset.setText(if (preferencesGateway.isTypesettingEnabled(folder))
-            R.string.folder_typeset_disable else R.string.folder_typeset)
+            R.string.typeset_again else R.string.folder_typeset)
         binding.folderExport.visibility = if (isCollection) View.GONE else View.VISIBLE
-        binding.folderTranslate.visibility = if (isCollection) View.GONE else View.VISIBLE
         binding.folderTranslationSettings.visibility =
             if (useParentCollectionSettings) View.GONE else View.VISIBLE
         binding.folderReadingSettings.visibility =
@@ -2010,7 +1977,7 @@ class LibraryFragment : Fragment() {
         binding.librarySelectionCount.text = getString(R.string.library_selection_count, count)
         val canAct = binding.librarySelectAll.isEnabled && count > 0
         binding.libraryTranslateSelected.isEnabled = canAct
-        binding.libraryDeleteSelected.isEnabled = canAct
+        binding.libraryDeleteSelected.isEnabled = canAct && !pageViewModel.taskState.value.running
         binding.librarySelectAll.setActionDescription(
             if (selectionManager.isLibraryAllSelected()) R.string.clear_all else R.string.select_all
         )
@@ -2018,26 +1985,19 @@ class LibraryFragment : Fragment() {
 
     private fun applyTranslationActionsEnabled(enabled: Boolean) {
         val binding = _binding ?: return
-        binding.folderTypeset.isEnabled = enabled
-        binding.folderTranslate.isEnabled = enabled
         binding.folderImportChapters.isEnabled = enabled
         binding.folderExportCollection.isEnabled = enabled
-        binding.folderTranslateCollection.isEnabled = enabled
         binding.folderCollectionAddChapter.isEnabled = enabled
         val detailHasSelection = when {
             selectionManager.isChapterSelectionMode -> selectionManager.chapterSelectedCount() > 0
             selectionController.isSelectionMode -> imageAdapter.selectedCount() > 0
             else -> true
         }
-        binding.folderRetranslateSelected.isEnabled = enabled && detailHasSelection
-        binding.folderSelectAll.isEnabled = enabled
+        binding.folderRetranslateSelected.isEnabled = detailHasSelection
         binding.folderDeleteSelected.isEnabled = enabled && detailHasSelection
-        binding.folderCancelSelection.isEnabled = enabled
         val libraryHasSelection = selectionManager.librarySelectedCount() > 0
-        binding.librarySelectAll.isEnabled = enabled
-        binding.libraryTranslateSelected.isEnabled = enabled && libraryHasSelection
+        binding.libraryTranslateSelected.isEnabled = libraryHasSelection
         binding.libraryDeleteSelected.isEnabled = enabled && libraryHasSelection
-        binding.libraryCancelSelection.isEnabled = enabled
     }
 
     private fun translateSelectedLibraryFolders() {
@@ -2049,12 +2009,10 @@ class LibraryFragment : Fragment() {
             uiCallbacks.setFolderStatus(getString(R.string.translate_folders_empty))
             return
         }
-        val tasks = selected.flatMap { taskFactory.buildTasksForFolder(it, force = false) }
-        applyTranslationActionsEnabled(false)
-        TranslationKeepAliveService.startTranslationTask(
-            requireContext(),
-            taskFactory.buildBatchDescriptor(tasks)
-        )
+        submitTranslations(selected.map { folder ->
+            if (repository.isCollectionFolder(folder)) taskFactory.buildCollectionDescriptor(folder, force = false)
+            else taskFactory.buildFolderDescriptor(folder, repository.listImages(folder), force = false)
+        })
     }
 
     private fun confirmDeleteSelectedLibraryFolders() {
@@ -2104,7 +2062,7 @@ class LibraryFragment : Fragment() {
         binding.folderSelectionCount.text = getString(R.string.chapter_selection_count, count)
         val canAct = binding.folderSelectAll.isEnabled && count > 0
         binding.folderRetranslateSelected.isEnabled = canAct
-        binding.folderDeleteSelected.isEnabled = canAct
+        binding.folderDeleteSelected.isEnabled = canAct && !pageViewModel.taskState.value.running
         binding.folderSelectAll.setActionDescription(
             if (selectionManager.isChapterAllSelected()) R.string.clear_all else R.string.select_all
         )
@@ -2133,7 +2091,6 @@ class LibraryFragment : Fragment() {
             } else {
                 AppLogger.log("Library", "Deleted ${selected.size} chapters from ${folder.name}")
             }
-            preferencesGateway.invalidateCachedFolderStats(folder)
             selectionManager.exitChapterSelectionMode()
             loadImages(folder)
             loadFolders()

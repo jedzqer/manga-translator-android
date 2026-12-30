@@ -4,6 +4,7 @@ import android.graphics.RectF
 import com.manga.translate.model.BubbleSource
 import com.manga.translate.model.OcrMetadata
 import com.manga.translate.platform.AppLogger
+import com.manga.translate.platform.ImageFileSupport
 import com.manga.translate.model.OcrBubble
 import com.manga.translate.model.PageOcrResult
 import java.io.File
@@ -110,9 +111,24 @@ class OcrStore {
         return jsonFile
     }
 
-    fun ocrFileFor(imageFile: File): File {
-        val name = imageFile.nameWithoutExtension + ".ocr.json"
-        return File(imageFile.parentFile, name)
+    fun ocrFileFor(imageFile: File): File = File(File(imageFile.parentFile, CACHE_DIR), imageFile.name + ".ocr.json")
+
+    internal companion object {
+        const val CACHE_DIR = ".ocr"
+
+        // The same stem can belong to several images. Only the cache's own source name is authoritative.
+        fun migrateCache(source: File, root: JSONObject): Boolean {
+            if (root.optJSONObject("metadata")?.has("cacheMode") != true) return false
+            val image = root.optString("image")
+            if (image.substringBeforeLast('.') == source.name.removeSuffix(".ocr.json") &&
+                ImageFileSupport.isSupportedSourceImageFileName(image) &&
+                File(image).name == image && '\\' !in image) {
+                val dir = File(source.parentFile, CACHE_DIR)
+                val target = File(dir, "$image.ocr.json")
+                if (!target.exists() && (dir.isDirectory || dir.mkdir())) source.renameTo(target)
+            }
+            return true
+        }
     }
 
     private fun parseMetadata(json: JSONObject?): OcrMetadata {

@@ -127,12 +127,27 @@ class BubbleRenderer(context: Context) {
         try {
             val inkColors = mutableMapOf<BubbleTranslation, TypesetInk>()
             val repaired = mutableSetOf<BubbleTranslation>()
+            val originals = mutableSetOf<BubbleTranslation>()
             if (typesetFile != null) {
                 val page = RectF(0f, 0f, output.width.toFloat(), output.height.toFloat())
                 for (bubble in translation.bubbles) {
                     val region = TypesetRegion.from(bubble, translation.width, translation.height, bubbleRenderSettings,
                         previous = previousImage, next = nextImage) ?: continue
-                    val patch = appContext.appContainer.typesetOverlays.patch(typesetFile, region) ?: continue
+                    val patch = try {
+                        appContext.appContainer.typesetOverlays.patch(typesetFile, region)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        AppLogger.log("Typesetting", "Export repair failed for ${typesetFile.name}", e)
+                        null
+                    } catch (e: LinkageError) {
+                        AppLogger.log("Typesetting", "Native repair unavailable", e)
+                        null
+                    }
+                    if (patch == null || patch.keepOriginal) {
+                        originals.add(bubble)
+                        continue
+                    }
                     patch.ink?.let { inkColors[bubble] = it }
                     val bitmap = patch.bitmap ?: continue
                     repaired.add(bubble)
@@ -152,14 +167,14 @@ class BubbleRenderer(context: Context) {
             val geometries = translation.bubbles.mapIndexed { index, bubble ->
                 PageBubbleGeometry(bubble, translation.width, translation.height, page,
                     resolveBubbleShrinkPercent(bubble)).also {
-                    avoidance.add(index, it.textRect, bubble.text.trim(), textFill(bubble),
+                    if (bubble !in originals) avoidance.add(index, it.textRect, bubble.text.trim(), textFill(bubble),
                         BubbleTextPlacement.spillsAcrossPage(bubble.rect, translation.height))
                 }
             }
             avoidance.resolve()
             for ((index, bubble) in translation.bubbles.withIndex()) {
                 val text = bubble.text.trim()
-                if (text.isBlank()) continue
+                if (text.isBlank() || bubble in originals) continue
                 val opacityAlpha = resolveBubbleOpacityAlpha(bubble)
                 val typeset = bubble in repaired
                 val useAutoAdaptColor = bubble !in inkColors && if (bubble.source.isFreeBubble) {

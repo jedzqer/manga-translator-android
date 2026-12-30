@@ -25,7 +25,7 @@ internal class ApiSettingsStore(
     fun load(): ApiSettings {
         val url = storage.prefs.getString(SettingsStore.KEY_API_URL, SettingsStore.DEFAULT_API_URL)
             ?: SettingsStore.DEFAULT_API_URL
-        val key = storage.prefs.getString(SettingsStore.KEY_API_KEY, "") ?: ""
+        val key = storage.readCredential(SettingsStore.KEY_API_KEY)
         val model = storage.prefs.getString(SettingsStore.KEY_MODEL_NAME, SettingsStore.DEFAULT_MODEL)
             ?: SettingsStore.DEFAULT_MODEL
         val apiFormat = ApiFormat.fromPref(storage.prefs.getString(SettingsStore.KEY_API_FORMAT, null))
@@ -42,28 +42,25 @@ internal class ApiSettingsStore(
             )
         ) {
             putString(SettingsStore.KEY_API_URL, settings.apiUrl)
-                .putString(SettingsStore.KEY_API_KEY, settings.apiKey)
+                .putString(SettingsStore.KEY_API_KEY, storage.sealCredential(
+                    SettingsStore.KEY_API_KEY, settings.apiUrl, settings.apiFormat.prefValue, settings.apiKey))
                 .putString(SettingsStore.KEY_MODEL_NAME, settings.modelName)
                 .putString(SettingsStore.KEY_API_FORMAT, settings.apiFormat.prefValue)
         }
     }
 
     fun loadFloatingTranslateApiSettings(): FloatingTranslateApiSettings {
-        val legacyAiConcurrency = storage.prefs.getInt(
-            SettingsStore.KEY_FLOATING_VL_TRANSLATE_CONCURRENCY,
+        val aiConcurrency = storage.prefs.getInt(
+            SettingsStore.KEY_FLOATING_AI_API_CONCURRENCY,
             SettingsStore.DEFAULT_FLOATING_AI_API_CONCURRENCY
         ).coerceIn(
             SettingsStore.MIN_FLOATING_AI_API_CONCURRENCY,
             SettingsStore.MAX_FLOATING_AI_API_CONCURRENCY
         )
-        val ocrConcurrency = when {
-            storage.prefs.contains(SettingsStore.KEY_FLOATING_OCR_CONCURRENCY) -> storage.prefs.getInt(
-                SettingsStore.KEY_FLOATING_OCR_CONCURRENCY,
-                SettingsStore.DEFAULT_FLOATING_OCR_CONCURRENCY
-            )
-            storage.prefs.contains(SettingsStore.KEY_FLOATING_VL_TRANSLATE_CONCURRENCY) -> legacyAiConcurrency
-            else -> SettingsStore.DEFAULT_FLOATING_OCR_CONCURRENCY
-        }.coerceIn(
+        val ocrConcurrency = storage.prefs.getInt(
+            SettingsStore.KEY_FLOATING_OCR_CONCURRENCY,
+            SettingsStore.DEFAULT_FLOATING_OCR_CONCURRENCY
+        ).coerceIn(
             SettingsStore.MIN_FLOATING_OCR_CONCURRENCY,
             SettingsStore.MAX_FLOATING_OCR_CONCURRENCY
         )
@@ -77,7 +74,7 @@ internal class ApiSettingsStore(
         ).coerceIn(0, 90 - detectionTopInsetPercent)
         return FloatingTranslateApiSettings(
             apiUrl = storage.prefs.getString(SettingsStore.KEY_FLOATING_API_URL, "") ?: "",
-            apiKey = storage.prefs.getString(SettingsStore.KEY_FLOATING_API_KEY, "") ?: "",
+            apiKey = storage.readCredential(SettingsStore.KEY_FLOATING_API_KEY),
             modelName = storage.prefs.getString(SettingsStore.KEY_FLOATING_MODEL_NAME, "") ?: "",
             timeoutSeconds = storage.prefs.getInt(
                 SettingsStore.KEY_FLOATING_TIMEOUT_SECONDS,
@@ -91,7 +88,7 @@ internal class ApiSettingsStore(
                 false
             ),
             ocrConcurrencyLimit = ocrConcurrency,
-            aiApiConcurrencyLimit = legacyAiConcurrency,
+            aiApiConcurrencyLimit = aiConcurrency,
             proofreadingModeEnabled = storage.prefs.getBoolean(
                 SettingsStore.KEY_FLOATING_PROOFREADING_MODE_ENABLED,
                 false
@@ -128,13 +125,7 @@ internal class ApiSettingsStore(
     fun loadResolvedFloatingTranslateApiSettings(): ApiSettings {
         val floating = loadFloatingTranslateApiSettings()
         val main = load()
-        return ApiSettings(
-            apiUrl = floating.apiUrl.ifBlank { main.apiUrl },
-            apiKey = floating.apiKey.ifBlank { main.apiKey },
-            modelName = floating.modelName.ifBlank { main.modelName },
-            apiFormat = main.apiFormat,
-            providerId = PRIMARY_PROVIDER_ID
-        )
+        return floating.resolveAgainst(main)
     }
 
     fun saveFloatingTranslateApiSettings(settings: FloatingTranslateApiSettings) {
@@ -163,7 +154,7 @@ internal class ApiSettingsStore(
                 SettingsStore.KEY_FLOATING_TIMEOUT_SECONDS,
                 SettingsStore.KEY_FLOATING_USE_VL_DIRECT_TRANSLATE,
                 SettingsStore.KEY_FLOATING_OCR_CONCURRENCY,
-                SettingsStore.KEY_FLOATING_VL_TRANSLATE_CONCURRENCY,
+                SettingsStore.KEY_FLOATING_AI_API_CONCURRENCY,
                 SettingsStore.KEY_FLOATING_PROOFREADING_MODE_ENABLED,
                 SettingsStore.KEY_FLOATING_AUTO_CLOSE_ON_SCREEN_CHANGE_ENABLED,
                 SettingsStore.KEY_FLOATING_SINGLE_TAP_ACTION,
@@ -176,7 +167,8 @@ internal class ApiSettingsStore(
             )
         ) {
             putString(SettingsStore.KEY_FLOATING_API_URL, settings.apiUrl)
-                .putString(SettingsStore.KEY_FLOATING_API_KEY, settings.apiKey)
+                .putString(SettingsStore.KEY_FLOATING_API_KEY, storage.sealCredential(
+                    SettingsStore.KEY_FLOATING_API_KEY, settings.apiUrl, "", settings.apiKey))
                 .putString(SettingsStore.KEY_FLOATING_MODEL_NAME, settings.modelName)
                 .putInt(SettingsStore.KEY_FLOATING_TIMEOUT_SECONDS, normalizedTimeout)
                 .putBoolean(
@@ -185,7 +177,7 @@ internal class ApiSettingsStore(
                 )
                 .putInt(SettingsStore.KEY_FLOATING_OCR_CONCURRENCY, normalizedOcrConcurrency)
                 .putInt(
-                    SettingsStore.KEY_FLOATING_VL_TRANSLATE_CONCURRENCY,
+                    SettingsStore.KEY_FLOATING_AI_API_CONCURRENCY,
                     normalizedAiConcurrency
                 )
                 .putBoolean(
@@ -252,7 +244,8 @@ internal class ApiSettingsStore(
         }
         storage.editSettings(changedKeys) {
             putString(SettingsStore.KEY_API_URL, form.apiUrl)
-            putString(SettingsStore.KEY_API_KEY, form.apiKey)
+            putString(SettingsStore.KEY_API_KEY, storage.sealCredential(
+                    SettingsStore.KEY_API_KEY, form.apiUrl, form.apiFormat.prefValue, form.apiKey))
             putString(SettingsStore.KEY_MODEL_NAME, form.modelName)
             putString(SettingsStore.KEY_API_FORMAT, form.apiFormat.prefValue)
             putInt(SettingsStore.KEY_API_TIMEOUT_SECONDS, normalizedTimeout)
@@ -345,4 +338,17 @@ internal class ApiSettingsStore(
             putInt(SettingsStore.KEY_API_TIMEOUT_SECONDS, normalized)
         }
     }
+}
+
+internal fun FloatingTranslateApiSettings.resolveAgainst(main: ApiSettings): ApiSettings {
+    val endpoint = apiUrl.ifBlank { main.apiUrl }
+    val sameEndpoint = endpoint == main.apiUrl
+    return main.copy(
+        apiUrl = endpoint,
+        apiKey = if (apiUrl.isBlank()) main.apiKey else apiKey.ifBlank { main.apiKey.takeIf { sameEndpoint }.orEmpty() },
+        modelName = modelName.ifBlank { main.modelName },
+        providerId = if (sameEndpoint) main.providerId else "floating:" +
+            java.security.MessageDigest.getInstance("SHA-256").digest(endpoint.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+    )
 }

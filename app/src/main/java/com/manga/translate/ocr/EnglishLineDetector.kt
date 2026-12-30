@@ -28,6 +28,7 @@ class PaddleTextLineDetector(
     @Synchronized
     override fun close() = model.close()
 
+
     @Synchronized
     fun detectLines(bitmap: Bitmap): List<RectF> {
         return detectLines(bitmap, throwOnFailure = false)

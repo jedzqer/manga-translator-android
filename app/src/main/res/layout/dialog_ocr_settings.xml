@@ -11,7 +11,7 @@
         android:orientation="vertical"
         android:padding="20dp">
 
-        <androidx.appcompat.widget.SwitchCompat
+        <com.google.android.material.materialswitch.MaterialSwitch
             android:id="@+id/use_local_ocr_switch"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -40,7 +40,7 @@
             android:accessibilityLiveRegion="polite"
             android:textAppearance="@style/Widget.MangaTranslator.BodyMuted" />
 
-        <androidx.appcompat.widget.SwitchCompat
+        <com.google.android.material.materialswitch.MaterialSwitch
             android:id="@+id/manual_bubbles_api_ocr_switch"
             android:singleLine="false"
             android:layout_width="match_parent"

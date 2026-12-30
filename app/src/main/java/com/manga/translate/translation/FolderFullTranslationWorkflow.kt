@@ -69,6 +69,10 @@ internal class FolderFullTranslationWorkflow(
                     }
                 },
                 process = { prepared, offset ->
+                    // Keep original page indices, including a failed webtoon lookahead carried into this window.
+                    prepared.forEachIndexed { index, page ->
+                        if (page == null) scheduler.recordPageFailure(folder, pages[offset + index], null)
+                    }
                     val preparedPages = prepared.filterNotNull()
                     val glossaryPages = withContext(Dispatchers.IO) {
                         preparedPages.mapNotNull { it.ocrResult }.filterNot {

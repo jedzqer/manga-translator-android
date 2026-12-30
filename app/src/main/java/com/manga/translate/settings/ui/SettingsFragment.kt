@@ -12,6 +12,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -66,6 +67,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal const val BACKUP_IMPORTED = "backup_imported"
+
 /**
  * Settings screen. Each dialog lives in its own class under
  * [com.manga.translate.settings.ui.dialogs]; network calls are delegated to
@@ -105,13 +108,15 @@ class SettingsFragment : Fragment(), BackupOperationCancelHost, BackupExportOpti
         super.onCreate(savedInstanceState)
         pendingBackupOptions = AppBackupManager.ExportOptions(
             savedInstanceState?.getBoolean("backup_include_manga", true) ?: true,
-            savedInstanceState?.getBoolean("backup_include_settings", true) ?: true
+            savedInstanceState?.getBoolean("backup_include_settings", true) ?: true,
+            savedInstanceState?.getBoolean("backup_include_keys") ?: false
         )
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean("backup_include_manga", pendingBackupOptions.includeManga)
+        outState.putBoolean("backup_include_keys", pendingBackupOptions.includeApiKeys)
         outState.putBoolean("backup_include_settings", pendingBackupOptions.includeSettings)
     }
 
@@ -129,7 +134,8 @@ class SettingsFragment : Fragment(), BackupOperationCancelHost, BackupExportOpti
     private val dataController by lazy(LazyThreadSafetyMode.NONE) {
         SettingsDataController({ requireContext() }, settingsStore)
     }
-    private val modelDialogs get() = AiModelDialogs(this, settingsStore, appContainer.llmClient)
+    private val setupDialogs by lazy(LazyThreadSafetyMode.NONE) { SettingsSetupDialogs(this, networkController) }
+    private val modelDialogs get() = AiModelDialogs(this, settingsStore, appContainer.llmClient, setupDialogs)
 
     private val numberFormatter by lazy {
         NumberFormat.getNumberInstance(Locale.getDefault()).apply {
@@ -189,7 +195,10 @@ class SettingsFragment : Fragment(), BackupOperationCancelHost, BackupExportOpti
             } catch (e: Exception) {
                 runCatching { DocumentsContract.deleteDocument(appContext.contentResolver, uri) }
                 AppLogger.log("Settings", "Failed to export app backup", e)
-                Toast.makeText(appContext, R.string.backup_export_failed, Toast.LENGTH_LONG).show()
+                if (e is com.manga.translate.storage.BackupLimitExceeded && _binding != null) {
+                    com.manga.translate.platform.createAlertDialogBuilder(requireContext()).setMessage(R.string.backup_limit_exceeded)
+                        .setPositiveButton(android.R.string.ok, null).show()
+                } else Toast.makeText(appContext, R.string.backup_export_failed, Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -202,14 +211,15 @@ class SettingsFragment : Fragment(), BackupOperationCancelHost, BackupExportOpti
         runLockedBackupOperation(getString(R.string.backup_import_running)) {
             try {
                 val result = dataController.importBackup(uri)
+                parentFragmentManager.setFragmentResult(BACKUP_IMPORTED, Bundle())
                 if (_binding != null) {
                     reloadSettingsUiFromStore()
                 }
-                Toast.makeText(
-                    appContext,
-                    appContext.getString(R.string.backup_import_success, result.mangaFiles),
-                    Toast.LENGTH_LONG
-                ).show()
+                if (_binding != null) com.manga.translate.platform.createAlertDialogBuilder(requireContext())
+                    .setMessage(getString(R.string.backup_import_success, result.newImages, result.restored,
+                        result.retained, result.conflicts, result.preferenceFiles) + "\n" +
+                        getString(if (result.settingsRestored) R.string.settings_restored else R.string.settings_unchanged))
+                    .setPositiveButton(android.R.string.ok, null).show()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -243,13 +253,10 @@ class SettingsFragment : Fragment(), BackupOperationCancelHost, BackupExportOpti
             BackupProgressDialog.newInstance(message)
                 .showAllowingStateLoss(childFragmentManager, BACKUP_LOCK_DIALOG_TAG)
             try {
-                if (!TranslationKeepAliveService.awaitTranslationStopped(appContext)) {
-                    AppLogger.log(
-                        "Settings",
-                        "Background translation still running after cancel timeout — continuing with backup"
-                    )
-                }
-                operation()
+                val finished = com.manga.translate.background.translationQueue.withBackupPaused(
+                    30_000L, { TranslationKeepAliveService.requestCancelTranslation(appContext, it) }, operation
+                )
+                if (!finished) Toast.makeText(appContext, R.string.backup_busy, Toast.LENGTH_LONG).show()
             } finally {
                 backupOperationJob = null
                 (childFragmentManager.findFragmentByTag(BACKUP_LOCK_DIALOG_TAG) as? BackupProgressDialog)
@@ -405,9 +412,15 @@ class SettingsFragment : Fragment(), BackupOperationCancelHost, BackupExportOpti
         }
 
         binding.importBackupButton.setOnClickListener {
-            openBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+            AlertDialog.Builder(requireContext())
+                .setMessage(R.string.backup_import_security)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok) { _, _ ->
+                    openBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                }.show()
         }
 
+        setupDialogs.bind()
         binding.aboutButton.setOnClickListener {
             showAboutDialog()
         }
@@ -498,11 +511,15 @@ class SettingsFragment : Fragment(), BackupOperationCancelHost, BackupExportOpti
             hint = getString(R.string.translation_target_language_hint)
             setText(PromptAssetResolver.translationTargetDisplayName(requireContext()))
             setSelection(text.length)
-            setPadding(48, 24, 48, 8)
+        }
+        val content = FrameLayout(requireContext()).apply {
+            val inset = (24 * resources.displayMetrics.density).toInt()
+            setPadding(inset, inset / 2, inset, 0)
+            addView(input, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
         }
         AlertDialog.Builder(requireContext())
             .setTitle(R.string.translation_target_language_dialog_title)
-            .setView(input)
+            .setView(content)
             .setNegativeButton(R.string.resource_cancel, null)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 val language = input.text.toString().trim()

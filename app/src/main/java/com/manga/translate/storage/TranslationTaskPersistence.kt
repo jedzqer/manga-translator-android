@@ -13,7 +13,12 @@ internal data class TranslationTaskDescriptor(
     val mode: String,
     val collectionFolderPath: String? = null,
     val tasks: List<FolderTranslationTaskDescriptor>,
-    val startedAtEpochMs: Long = System.currentTimeMillis()
+    val startedAtEpochMs: Long = System.currentTimeMillis(),
+    // Process-local only. Background tasks are never resumed from disk.
+    val retranslation: com.manga.translate.translation.RetranslationSnapshot? = null,
+    val imageApproval: com.manga.translate.translation.ImageUploadApproval? = null,
+    val recovery: com.manga.translate.translation.Recovery = com.manga.translate.translation.Recovery.NORMAL,
+    val typesetOptions: com.manga.translate.library.TypesetOptions = com.manga.translate.library.TypesetOptions()
 )
 
 internal data class FolderTranslationTaskDescriptor(
@@ -189,8 +194,9 @@ internal fun TranslationTaskDescriptor.toJsonString(): String {
 internal fun TranslationTaskDescriptor.toFolderTasks(): List<FolderTranslationTask> {
     return tasks.mapNotNull { descriptor ->
         val folder = File(descriptor.folderPath)
-        val images = descriptor.imagePaths.map(::File).filter(File::exists)
-        if (!folder.exists() || images.isEmpty()) {
+        val verifyAll = imageApproval?.imagePlans?.isNotEmpty() == true
+        val images = descriptor.imagePaths.map(::File).filter { verifyAll || it.exists() }
+        if ((!verifyAll && !folder.exists()) || images.isEmpty()) {
             AppLogger.log("Library", "Skipping folder task — folder or images missing: ${descriptor.folderPath}")
             null
         } else {

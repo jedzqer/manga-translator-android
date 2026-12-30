@@ -1,0 +1,8 @@
+<resources>
+    <string name="shared_folder">Полученные изображения</string>
+    <string name="shared_new">Новая папка для изображений</string>
+    <string name="shared_copying">Проверка и импорт изображений на устройстве…</string>
+    <string name="shared_added">Импортировано изображений %1$d. Дубликаты пропущены.</string>
+    <string name="shared_select">Выберите папку для изображений (%1$d)</string>
+    <string name="shared_error">Не удалось импортировать. Проверьте доступ и свободное место. До 100 изображений JPG, PNG или WebP, по 64 МиБ и до 512 МиБ всего.</string>
+</resources>

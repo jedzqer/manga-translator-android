@@ -151,11 +151,8 @@ class FloatingTranslationCacheStore(context: Context) {
         if (!cacheFile.exists()) return
         runCatching {
             val root = JSONObject(cacheFile.readText())
-            val version = when {
-                !root.has("version") -> LEGACY_CACHE_VERSION
-                else -> root.optInt("version", LEGACY_CACHE_VERSION)
-            }
-            if (version !in MIN_SUPPORTED_CACHE_VERSION..CACHE_SCHEMA_VERSION) {
+            val version = root.optInt("version", -1)
+            if (version != CACHE_SCHEMA_VERSION) {
                 AppLogger.log("FloatingCache", "Discard cache for unsupported version=$version")
                 return
             }
@@ -334,11 +331,6 @@ class FloatingTranslationCacheStore(context: Context) {
 
     companion object {
         private const val CACHE_FILE_NAME = "floating_translate_cache.json"
-        private const val LEGACY_CACHE_VERSION = 1
-        // v3 added provider/model/prompt to the key scope. v1/v2 keys carry only the
-        // target language, so reusing them would defeat the new scoping; they are
-        // dropped on load. This is a rebuildable cache in cacheDir, not user data.
-        private const val MIN_SUPPORTED_CACHE_VERSION = 4
         private const val CACHE_SCHEMA_VERSION = 4
         private const val SAVE_DEBOUNCE_MS = 300L
         private const val TEXT_CACHE_LIMIT = 300

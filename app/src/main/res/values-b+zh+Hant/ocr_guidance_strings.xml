@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ocr_path_local">本機辨識（PP-OCRv6），只傳送文字翻譯。</string>
+    <string name="ocr_path_korean">本機韓語辨識，只傳送文字翻譯。</string>
+    <string name="ocr_path_api">API 辨識會上傳圖片，可能收費。要繼續嗎？</string>
+    <string name="ocr_path_supplement">本機辨識，信心度低的區域會上傳圖片給 API 補充辨識，可能收費。要繼續嗎？</string>
+    <string name="ocr_path_vl">視覺模型直接翻譯，會上傳圖片，可能收費。要繼續嗎？</string>
+    <string name="ocr_path_no_vl">請先在設定中選擇支援圖片輸入的視覺模型。</string>
+    <string name="ocr_path_no_api">請在設定中為 API OCR 選擇支援圖片輸入的模型，並填寫位址及金鑰。</string>
+    <string name="ocr_path_unsupported">本機無法辨識俄語。請在設定中設定並啟用 API OCR，或改選語言。</string>
+    <string name="ocr_path_alternative">本機無法辨識俄語。請啟用 API OCR 或已設定的視覺直譯。</string>
+    <string name="ocr_hint_change">多個氣泡可能是%1$s。要從下次翻譯起改用該原文語言嗎？目前工作和已有譯文不變。如需替換譯文，請手動重新翻譯。</string>
+    <string name="ocr_hint_cyrillic">多個氣泡含西里爾字母。請核對原文語言，不會自動切換。</string>
+</resources>

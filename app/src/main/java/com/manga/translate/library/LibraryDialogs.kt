@@ -10,7 +10,6 @@ import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
-import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -24,6 +23,7 @@ import androidx.core.widget.TextViewCompat
 import androidx.documentfile.provider.DocumentFile
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.button.MaterialButton
 import com.manga.translate.R
 import com.manga.translate.model.FolderReadingMode
 import com.manga.translate.model.TranslationLanguage
@@ -292,7 +292,7 @@ internal class LibraryDialogs {
             filters = arrayOf(InputFilter.LengthFilter(MAX_FOLDER_TAG_LENGTH))
         }
         applyDialogTextColors(context, input)
-        val addButton = Button(context).apply {
+        val addButton = MaterialButton(context).apply {
             setText(R.string.folder_tag_add)
             isAllCaps = false
         }

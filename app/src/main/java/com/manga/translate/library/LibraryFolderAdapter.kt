@@ -6,7 +6,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.appcompat.widget.PopupMenu
-import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
@@ -15,6 +14,7 @@ import com.manga.translate.R
 import com.manga.translate.databinding.ItemFolderBinding
 import com.manga.translate.model.FolderItem
 import com.manga.translate.model.FolderStatus
+import com.manga.translate.theming.CustomThemeUiApplier
 import java.io.File
 
 class LibraryFolderAdapter(
@@ -117,6 +117,8 @@ class LibraryFolderAdapter(
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): FolderViewHolder {
         val binding = ItemFolderBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+        binding.root.clipToOutline = true
+        CustomThemeUiApplier.apply(binding.root)
         return FolderViewHolder(
             binding = binding,
             onClick = onClick,
@@ -159,6 +161,10 @@ class LibraryFolderAdapter(
     ) : RecyclerView.ViewHolder(binding.root) {
         fun bind(item: FolderItem, showActions: Boolean, selectionMode: Boolean, selected: Boolean) {
             binding.folderName.text = item.folder.name
+            binding.folderIcon.isVisible = !selectionMode
+            binding.folderIcon.setImageResource(
+                if (item.isCollection) R.drawable.ic_nav_library else R.drawable.ic_library_folder
+            )
             val context = binding.root.context
             binding.folderMeta.text = if (!item.statsLoaded) {
                 context.getString(R.string.folder_stats_unknown)
@@ -169,10 +175,9 @@ class LibraryFolderAdapter(
             }
             binding.folderStatus.setText(item.status.labelRes)
             binding.folderStatus.isVisible = item.statusLoaded
-            binding.folderStatus.isClickable = onStatusClick != null
-            binding.folderStatus.isFocusable = onStatusClick != null
-            binding.folderStatus.setOnClickListener {
-                onStatusClick?.invoke(item.status)
+            onStatusClick?.let { selectStatus ->
+                binding.folderStatus.isFocusable = true
+                binding.folderStatus.setOnClickListener { selectStatus(item.status) }
             }
             bindCustomTags(item.customTags)
             binding.folderCheck.visibility = if (selectionMode) View.VISIBLE else View.GONE
@@ -233,17 +238,13 @@ class LibraryFolderAdapter(
             }
             val context = tagContainer.context
             tags.forEach { tag ->
-                tagContainer.addView(TextView(context).apply {
+                tagContainer.addView(TextView(context, null, 0, R.style.Widget_MangaTranslator_FolderTag).apply {
                     text = tag
-                    setTextAppearance(R.style.Widget_MangaTranslator_BodyMuted)
-                    setTypeface(typeface, android.graphics.Typeface.BOLD)
-                    background = ContextCompat.getDrawable(context, R.drawable.bg_status_chip)
-                    val horizontal = (8 * resources.displayMetrics.density).toInt()
-                    val vertical = (2 * resources.displayMetrics.density).toInt()
-                    setPadding(horizontal, vertical, horizontal, vertical)
-                    isClickable = onTagClick != null
-                    isFocusable = onTagClick != null
-                    setOnClickListener { onTagClick?.invoke(tag) }
+                    onTagClick?.let { selectTag ->
+                        isFocusable = true
+                        setOnClickListener { selectTag(tag) }
+                    }
+                    CustomThemeUiApplier.apply(this)
                 })
             }
         }

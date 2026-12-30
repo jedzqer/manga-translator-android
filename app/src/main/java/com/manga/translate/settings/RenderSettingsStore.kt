@@ -154,7 +154,13 @@ internal class RenderSettingsStore(
                 SettingsStore.MIN_FLOATING_BUBBLE_SIZE_ADJUST_PERCENT,
                 SettingsStore.MAX_FLOATING_BUBBLE_SIZE_ADJUST_PERCENT
             ),
-            opacityPercent = loadFloatingBubbleOpacityPercent(),
+            opacityPercent = storage.prefs.getInt(
+                SettingsStore.KEY_FLOATING_BUBBLE_OPACITY_PERCENT,
+                SettingsStore.DEFAULT_FLOATING_BUBBLE_OPACITY_PERCENT
+            ).coerceIn(
+                SettingsStore.MIN_TRANSLATION_BUBBLE_OPACITY_PERCENT,
+                SettingsStore.MAX_TRANSLATION_BUBBLE_OPACITY_PERCENT
+            ),
             shape = FloatingBubbleShape.fromPref(
                 storage.prefs.getString(
                     SettingsStore.KEY_FLOATING_BUBBLE_SHAPE,
@@ -242,29 +248,6 @@ internal class RenderSettingsStore(
             SettingsStore.DEFAULT_TRANSLATION_BUBBLE_OPACITY_PERCENT
         )
         return saved.coerceIn(
-            SettingsStore.MIN_TRANSLATION_BUBBLE_OPACITY_PERCENT,
-            SettingsStore.MAX_TRANSLATION_BUBBLE_OPACITY_PERCENT
-        )
-    }
-
-    private fun loadFloatingBubbleOpacityPercent(): Int {
-        val opacity = when {
-            storage.prefs.contains(SettingsStore.KEY_FLOATING_BUBBLE_OPACITY_PERCENT) -> {
-                storage.prefs.getInt(
-                    SettingsStore.KEY_FLOATING_BUBBLE_OPACITY_PERCENT,
-                    SettingsStore.DEFAULT_FLOATING_BUBBLE_OPACITY_PERCENT
-                )
-            }
-            storage.prefs.contains(SettingsStore.KEY_TRANSLATION_BUBBLE_OPACITY_PERCENT) -> {
-                val legacyOpacity = loadTranslationBubbleOpacityPercent()
-                storage.editSettings(setOf(SettingsStore.KEY_FLOATING_BUBBLE_OPACITY_PERCENT)) {
-                    putInt(SettingsStore.KEY_FLOATING_BUBBLE_OPACITY_PERCENT, legacyOpacity)
-                }
-                legacyOpacity
-            }
-            else -> SettingsStore.DEFAULT_FLOATING_BUBBLE_OPACITY_PERCENT
-        }
-        return opacity.coerceIn(
             SettingsStore.MIN_TRANSLATION_BUBBLE_OPACITY_PERCENT,
             SettingsStore.MAX_TRANSLATION_BUBBLE_OPACITY_PERCENT
         )

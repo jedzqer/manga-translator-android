@@ -1,0 +1,15 @@
+// Opt-in only. Keep emulator outputs separate from the distributable ARM64 APK.
+gradle.beforeProject { project ->
+    if (project.path == ':app') {
+        project.layout.buildDirectory.set(project.layout.projectDirectory.dir('build/emulator'))
+        project.pluginManager.withPlugin('com.android.application') {
+            project.androidComponents.finalizeDsl { android ->
+                android.defaultConfig.ndk.abiFilters.clear()
+                android.defaultConfig.ndk.abiFilters.add('x86_64')
+            }
+            project.androidComponents.beforeVariants(project.androidComponents.selector().all()) { variant ->
+                if (variant.buildType != 'debug') variant.enable = false
+            }
+        }
+    }
+}

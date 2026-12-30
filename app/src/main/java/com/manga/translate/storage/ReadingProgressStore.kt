@@ -6,54 +6,39 @@ import java.io.File
 
 class ReadingProgressStore(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val paths = LibraryPaths(context)
 
-    fun load(folder: File): Int {
-        return prefs.getInt(keyFor(folder), 0)
-    }
+    private fun key(folder: File) = PAGE + paths.key(folder)
+
+    fun load(folder: File): Int = prefs.getInt(key(folder), 0)
 
     fun save(folder: File, index: Int) {
-        prefs.edit() {
-                putInt(keyFor(folder), index)
-            }
+        prefs.edit { putInt(key(folder), index) }
     }
 
     fun remove(folder: File) {
-        prefs.edit() {
-            remove(keyFor(folder))
-        }
+        prefs.edit { remove(key(folder)) }
     }
 
-    fun removeTree(folder: File) {
-        val rootPath = keyFor(folder)
+    fun removeTree(folder: File) = updateTree(folder, null)
+
+    fun migrateTree(from: File, to: File) = updateTree(from, to)
+
+    private fun updateTree(from: File, to: File?) {
+        val source = key(from)
+        val target = to?.let(::key)
+        if (source == target) return
         prefs.edit {
-            prefs.all.keys
-                .filter { it == rootPath || it.startsWith("$rootPath${File.separator}") }
-                .forEach(::remove)
+            for ((path, index) in prefs.all) {
+                if (path != source && !path.startsWith("$source/")) continue
+                if (target != null && index is Int) putInt(target + path.removePrefix(source), index)
+                remove(path)
+            }
         }
-    }
-
-    fun migrateTree(from: File, to: File) {
-        val fromPath = keyFor(from)
-        val toPath = keyFor(to)
-        if (fromPath == toPath) return
-        prefs.edit {
-            prefs.all
-                .filterKeys { it == fromPath || it.startsWith("$fromPath${File.separator}") }
-                .forEach { (key, value) ->
-                    if (value is Int) {
-                        val suffix = key.removePrefix(fromPath)
-                        putInt(toPath + suffix, value)
-                    }
-                    remove(key)
-                }
-        }
-    }
-
-    private fun keyFor(folder: File): String {
-        return folder.absolutePath
     }
 
     companion object {
         internal const val PREFS_NAME = "reading_progress"
+        internal const val PAGE = "page/"
     }
 }

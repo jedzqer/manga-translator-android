@@ -90,7 +90,7 @@ class TypesetWorkflowDeviceTest {
             }
             source.eraseColor(Color.WHITE)
             savePage("blank.png")
-            assertEquals(FolderTypesetResult.NO_RESULT, container.folderTypesetter.prepare(folder) { _, _ -> })
+            assertEquals(FolderTypesetResult(failures = setOf(1)), container.folderTypesetter.prepare(folder) { _, _ -> })
 
             Canvas(source).drawText("Hello", 62f, 110f, Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 52f })
             val plain = savePage("plain.png")
@@ -103,7 +103,7 @@ class TypesetWorkflowDeviceTest {
             } finally {
                 patch.bitmap?.recycle()
             }
-            assertEquals(FolderTypesetResult.READY, container.folderTypesetter.prepare(folder) { _, _ -> })
+            assertEquals(FolderTypesetResult(prepared = 1, failures = setOf(1)), container.folderTypesetter.prepare(folder) { _, _ -> })
         } finally {
             source.recycle()
             folder.deleteRecursively()

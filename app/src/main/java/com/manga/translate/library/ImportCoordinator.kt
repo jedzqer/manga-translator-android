@@ -10,7 +10,6 @@ import com.manga.translate.platform.DeviceResourcePolicy
 import com.manga.translate.platform.ImageFileSupport
 import com.manga.translate.platform.PdfImageCodec
 import com.manga.translate.platform.ResourceAssessment
-import com.manga.translate.model.FolderStatus
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
@@ -36,11 +35,6 @@ internal class ImportCoordinator(
     suspend fun addImages(folder: File, uris: List<Uri>): List<File> =
         withImportProgress { onConversionStarted ->
             repository.addImages(folder, uris, onConversionStarted)
-        }.also { added ->
-            if (added.isNotEmpty()) {
-                preferencesGateway.setCachedFolderStatus(folder, FolderStatus.UNTRANSLATED)
-                preferencesGateway.invalidateCachedFolderStats(folder)
-            }
         }
 
     fun requestImportDirectory(
@@ -123,34 +117,13 @@ internal class ImportCoordinator(
                 val importedCount = if (importedFolder != null) result?.importedCount ?: 0 else 0
                 importedFolder?.let { importedFolder ->
                     if (importedCount > 0) {
-                        val images = repository.listImages(importedFolder)
+                        val images = repository.indexImportedImages(importedFolder)
                         preferencesGateway.autoDetectAndSetReadingMode(
                             importedFolder,
                             images
                         )
-                        if (targetCollection != null) {
-                            preferencesGateway.setCachedFolderStatus(
-                                importedFolder,
-                                FolderStatus.UNTRANSLATED
-                            )
-                            preferencesGateway.setCachedFolderStats(
-                                importedFolder,
-                                imageCount = images.size
-                            )
-                            preferencesGateway.setCachedFolderStatus(
-                                targetCollection,
-                                FolderStatus.UNTRANSLATED
-                            )
-                            preferencesGateway.invalidateCachedFolderStats(targetCollection)
-                            if (collectionWasEmpty) {
-                                val samples = repository.listChildFolders(targetCollection)
-                                    .flatMap(repository::listImages)
-                                    .take(READING_MODE_SAMPLE_LIMIT)
-                                preferencesGateway.autoDetectAndSetReadingMode(
-                                    targetCollection,
-                                    samples
-                                )
-                            }
+                        if (targetCollection != null && collectionWasEmpty) {
+                            preferencesGateway.autoDetectAndSetReadingMode(targetCollection, images)
                         }
                     }
                 }
@@ -286,9 +259,7 @@ internal class ImportCoordinator(
                     importedFolder = stagedImport.commit()
                 }
                 importedFolder?.let { folder ->
-                    preferencesGateway.setCachedFolderStatus(folder, FolderStatus.UNTRANSLATED)
-                    preferencesGateway.setCachedFolderStats(folder, imageCount = added.size)
-                    preferencesGateway.autoDetectAndSetReadingMode(folder, repository.listImages(folder))
+                    preferencesGateway.autoDetectAndSetReadingMode(folder, repository.indexImportedImages(folder))
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -387,23 +358,7 @@ internal class ImportCoordinator(
                     collection = stagedImport.commit()
                 }
                 collection?.let { importedCollection ->
-                    preferencesGateway.setCachedFolderStatus(importedCollection, FolderStatus.UNTRANSLATED)
-                    val importedChapterFolders = repository.listChildFolders(importedCollection)
-                    importedChapterFolders.forEach { chapter ->
-                        preferencesGateway.setCachedFolderStatus(chapter, FolderStatus.UNTRANSLATED)
-                        preferencesGateway.setCachedFolderStats(
-                            chapter,
-                            imageCount = repository.listImages(chapter).size
-                        )
-                    }
-                    preferencesGateway.setCachedFolderStats(
-                        importedCollection,
-                        imageCount = importedImages,
-                        chapterCount = importedChapterFolders.size
-                    )
-                    val samples = importedChapterFolders
-                        .flatMap(repository::listImages)
-                        .take(READING_MODE_SAMPLE_LIMIT)
+                    val samples = indexChapters(repository.listChildFolders(importedCollection))
                     preferencesGateway.autoDetectAndSetReadingMode(importedCollection, samples)
                 }
             } catch (e: CancellationException) {
@@ -563,22 +518,9 @@ internal class ImportCoordinator(
                 if (importedChapters > 0) {
                     committedChapters = stagedImport.commit()
                 }
-                committedChapters.orEmpty().forEach { chapter ->
-                    preferencesGateway.setCachedFolderStatus(chapter, FolderStatus.UNTRANSLATED)
-                    preferencesGateway.setCachedFolderStats(
-                        chapter,
-                        imageCount = repository.listImages(chapter).size
-                    )
-                }
                 if (!committedChapters.isNullOrEmpty()) {
-                    preferencesGateway.setCachedFolderStatus(parentFolder, FolderStatus.UNTRANSLATED)
-                    preferencesGateway.invalidateCachedFolderStats(parentFolder)
-                }
-                if (collectionWasEmpty && !committedChapters.isNullOrEmpty()) {
-                    val committedSamples = committedChapters.orEmpty()
-                        .flatMap(repository::listImages)
-                        .take(READING_MODE_SAMPLE_LIMIT)
-                    preferencesGateway.autoDetectAndSetReadingMode(parentFolder, committedSamples)
+                    val samples = indexChapters(committedChapters)
+                    if (collectionWasEmpty) preferencesGateway.autoDetectAndSetReadingMode(parentFolder, samples)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -623,7 +565,14 @@ internal class ImportCoordinator(
 
     private fun collectionHasAnyImages(collectionFolder: File): Boolean {
         return repository.listChildFolders(collectionFolder).any { chapter ->
-            repository.listImages(chapter).isNotEmpty()
+            repository.countImages(chapter) > 0
+        }
+    }
+
+    private suspend fun indexChapters(chapters: List<File>): List<File> = buildList {
+        for (chapter in chapters) {
+            val images = repository.indexImportedImages(chapter)
+            addAll(images.take(READING_MODE_SAMPLE_LIMIT - size))
         }
     }
 

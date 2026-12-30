@@ -5,7 +5,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.RectF
 import android.os.Bundle
@@ -100,6 +99,7 @@ class ReadingFragment : Fragment() {
     private lateinit var imageTransformController: ReadingImageTransformController
     private var readingDisplayMode = ReadingDisplayMode.FIT_WIDTH
     private var folderReadingMode = FolderReadingMode.STANDARD
+    private var stopObservingTypesetting: (() -> Unit)? = null
     private var isEditMode = false
     private var readingControlsVisible = true
     private var pageJumpDialog: AlertDialog? = null
@@ -329,6 +329,10 @@ class ReadingFragment : Fragment() {
         binding.translationOverlay.onBubbleResized = { bubbleId, newRect ->
             handleBubbleResized(bubbleId, newRect)
         }
+        stopObservingTypesetting = appContainer.libraryPreferencesGateway.observeTypesettingChanges { folder ->
+            if (folder == currentTypesetImage()?.parentFile) updateTypesetButton()
+        }
+        binding.readingTypesetButton.setOnClickListener { rebuildCurrentPage() }
         binding.readingEditButton.setOnClickListener {
             toggleEditMode()
         }
@@ -426,6 +430,8 @@ class ReadingFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        stopObservingTypesetting?.invoke()
+        stopObservingTypesetting = null
         pageJumpDialog?.dismiss()
         pageJumpDialog = null
         saveCoordinator?.let { coordinator ->
@@ -934,14 +940,28 @@ class ReadingFragment : Fragment() {
     }
 
     private fun updatePageInfoWidth() {
-        if (_binding == null) return
-        val available = binding.readingRoot.width - binding.readingEditControls.measuredWidth - (36 * resources.displayMetrics.density).toInt()
-        val maxWidth = minOf((binding.readingRoot.width * 0.6f).toInt(), available).coerceAtLeast(0)
+        val binding = _binding ?: return
+        val width = binding.readingRoot.width
+        if (width == 0) return
+        val info = binding.readingPageInfo
+        val controls = binding.readingEditControls
+        val infoParams = info.layoutParams as FrameLayout.LayoutParams
+        val controlsParams = controls.layoutParams as FrameLayout.LayoutParams
+        val available = width - controls.measuredWidth - controlsParams.marginEnd -
+            infoParams.marginStart - infoParams.marginEnd
         val pageNumber = binding.readingPageNumber
         val pageNumberWidth = kotlin.math.ceil(pageNumber.paint.measureText(pageNumber.text.toString())).toInt() +
             pageNumber.compoundPaddingLeft + pageNumber.compoundPaddingRight
-        val titleMaxWidth = (maxWidth - binding.readingPageInfo.paddingLeft -
-            binding.readingPageInfo.paddingRight - pageNumberWidth).coerceAtLeast(0)
+        val required = info.paddingLeft + info.paddingRight + pageNumberWidth
+        // Keep all digits visible even when editing shows four actions on a narrow screen.
+        val wrap = available < required
+        val top = controlsParams.topMargin + if (wrap) controls.measuredHeight + infoParams.marginEnd else 0
+        if (infoParams.topMargin != top) {
+            infoParams.topMargin = top
+            info.layoutParams = infoParams
+        }
+        val maxWidth = minOf((width * 0.6f).toInt(), if (wrap) width else available)
+        val titleMaxWidth = (maxWidth - required).coerceAtLeast(0)
         if (binding.readingBookTitle.maxWidth != titleMaxWidth) {
             binding.readingBookTitle.maxWidth = titleMaxWidth
         }
@@ -1095,6 +1115,47 @@ class ReadingFragment : Fragment() {
         }
     }
 
+    private fun updateTypesetButton(image: java.io.File? = currentTypesetImage()) {
+        // Collection sessions span chapters with independent typesetting settings.
+        val visible = readingControlsVisible && !isEditMode &&
+            image?.parentFile?.let(appContainer.libraryPreferencesGateway::isTypesettingEnabled) == true
+        binding.readingTypesetButton.visibility = if (visible) View.VISIBLE else View.GONE
+    }
+
+    private fun currentTypesetImage(): java.io.File? {
+        val session = readingSessionViewModel.state.value
+        val index = if (session.readingMode == FolderReadingMode.WEBTOON_SCROLL) {
+            resolveLockedWebtoonIndex() ?: return null
+        } else session.index
+        return session.images.getOrNull(index)
+    }
+
+    private fun rebuildCurrentPage() {
+        if (isEditMode) return
+        val image = currentTypesetImage() ?: return
+        val folder = image.parentFile ?: return
+        if (!appContainer.libraryPreferencesGateway.isTypesettingEnabled(folder)) {
+            Toast.makeText(requireContext(), R.string.typeset_enable_first, Toast.LENGTH_LONG).show()
+            return
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val candidates = appContainer.folderTypesetter.preview(folder, image)
+                if (currentTypesetImage() != image || isEditMode ||
+                    !appContainer.libraryPreferencesGateway.isTypesettingEnabled(folder)) return@launch
+                when {
+                    !image.isFile -> Toast.makeText(requireContext(), getString(R.string.typeset_missing_image, image.name), Toast.LENGTH_LONG).show()
+                    candidates.isEmpty() -> Toast.makeText(requireContext(), R.string.typeset_page_empty, Toast.LENGTH_LONG).show()
+                    else -> com.manga.translate.library.showTypesetDialog(requireContext(), folder, image, candidates)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                reportTypesettingFailure(e)
+            }
+        }
+    }
+
     private suspend fun rebuildEditedTypesetting(image: File, before: List<BubbleTranslation>, page: TranslationResult) {
         val folder = image.parentFile ?: return
         if (!appContainer.libraryPreferencesGateway.isTypesettingEnabled(folder)) return
@@ -1209,6 +1270,7 @@ class ReadingFragment : Fragment() {
     }
 
     private fun updateEditButtonState() {
+        updateTypesetButton()
         val hasImages = readingSessionViewModel.state.value.images.orEmpty().isNotEmpty()
         if (!hasImages) {
             binding.readingEditControls.visibility = View.GONE
@@ -1219,44 +1281,15 @@ class ReadingFragment : Fragment() {
             return
         }
         binding.readingEditControls.visibility = if (readingControlsVisible || isEditMode) View.VISIBLE else View.GONE
-        val button = binding.readingEditButton
-        val density = resources.displayMetrics.density
-        if (isEditMode) {
-            button.layoutParams = button.layoutParams.apply {
-                width = (36f * density).toInt()
-                height = (36f * density).toInt()
-            }
-            button.setPadding(
-                (6f * density).toInt(),
-                (6f * density).toInt(),
-                (6f * density).toInt(),
-                (6f * density).toInt()
-            )
-            button.setImageResource(R.drawable.ic_check)
-            button.setColorFilter(0xFF22C55E.toInt())
-            button.contentDescription = getString(R.string.reading_confirm_edit)
-            binding.readingAddButton.visibility = View.VISIBLE
-            binding.readingClearButton.visibility = View.VISIBLE
-            binding.readingClearButton.setColorFilter(Color.WHITE)
-            binding.readingCancelEditButton.visibility = View.VISIBLE
-        } else {
-            button.layoutParams = button.layoutParams.apply {
-                width = (18f * density).toInt()
-                height = (18f * density).toInt()
-            }
-            button.setPadding(
-                (3f * density).toInt(),
-                (3f * density).toInt(),
-                (3f * density).toInt(),
-                (3f * density).toInt()
-            )
-            button.setImageResource(android.R.drawable.ic_menu_edit)
-            button.setColorFilter(Color.WHITE)
-            button.contentDescription = getString(R.string.reading_edit_bubbles)
-            binding.readingAddButton.visibility = View.GONE
-            binding.readingClearButton.visibility = View.GONE
-            binding.readingCancelEditButton.visibility = View.GONE
+        binding.readingPageInfo.isEnabled = !isEditMode
+        binding.readingEditButton.apply {
+            setIconResource(if (isEditMode) R.drawable.ic_check else R.drawable.ic_selection_edit)
+            setIconTintResource(if (isEditMode) R.color.reader_confirm else android.R.color.white)
+            contentDescription = getString(if (isEditMode) R.string.reading_confirm_edit else R.string.reading_edit_bubbles)
         }
+        binding.readingAddButton.isGone = !isEditMode
+        binding.readingClearButton.isGone = !isEditMode
+        binding.readingCancelEditButton.isGone = !isEditMode
         updateBubbleSizeFloatingControls()
         updateReadingInteractionState()
     }
@@ -1641,10 +1674,11 @@ class ReadingFragment : Fragment() {
             }
         }
         binding.readingPageInfo.visibility = if (readingControlsVisible) View.VISIBLE else View.GONE
+        updateTypesetButton(readingSessionViewModel.state.value.images.getOrNull(displayIndex))
         updatePageInfo(folder.name, displayIndex + 1, total)
     }
 
-    private fun persistCurrentTranslation(forceSave: Boolean = false): kotlinx.coroutines.Deferred<Result<java.io.File>>? {
+    private fun persistCurrentTranslation(forceSave: Boolean = false): kotlinx.coroutines.Deferred<Result<Unit>>? {
         val imageFile = currentImageFile ?: return null
         val translation = currentTranslation ?: return null
         val offsets = currentOverlayOffsets()

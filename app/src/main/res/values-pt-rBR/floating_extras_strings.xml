@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fx_original">Ver original</string>
+    <string name="fx_translation">Ver tradução</string>
+    <string name="fx_history">Traduções desta sessão</string>
+    <string name="fx_empty">Nenhuma tradução nesta sessão</string>
+    <string name="fx_clear">Limpar histórico</string>
+    <string name="fx_auto">Traduzir ao parar</string>
+    <string name="fx_stop">Parar tradução automática</string>
+    <string name="fx_warning">Confira a área selecionada. Ela será monitorada mesmo ao trocar de app. Quando a tela parar, textos ou imagens poderão ser enviados ao provedor, gerando custos e maior consumo de bateria. Pare pelo menu, limpe a sobreposição ou bloqueie a tela.</string>
+    <string name="fx_language">Idioma de origem</string>
+    <string name="fx_no_frame">Nenhum quadro novo. Abra o app compartilhado em primeiro plano e tente novamente.</string>
+</resources>

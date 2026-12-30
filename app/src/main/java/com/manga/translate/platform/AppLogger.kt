@@ -112,7 +112,7 @@ object AppLogger {
         try {
             val snapshot = File(dir, "crash_latest.log")
             FileOutputStream(snapshot, false).use { out ->
-                out.write(body.toByteArray(Charsets.UTF_8))
+                out.write(LogRedaction.clean(body).toByteArray(Charsets.UTF_8))
                 out.flush()
                 out.fd.sync()
             }
@@ -151,11 +151,12 @@ object AppLogger {
             }
             append('\n')
         }
+        val safe = LogRedaction.clean(line)
         // Always mirror to logcat so adb/tombstone paths still have a trail.
         if (throwable != null || level == LEVEL_ERROR) {
-            Log.e("MangaTranslate/$tag", message, throwable)
+            Log.e("MangaTranslate/" + LogRedaction.clean(tag), safe)
         } else {
-            Log.i("MangaTranslate/$tag", message)
+            Log.i("MangaTranslate/" + LogRedaction.clean(tag), safe)
         }
         val file = logFile ?: return
         synchronized(this) {
@@ -172,7 +173,7 @@ object AppLogger {
                     }
                 }
                 FileOutputStream(file, true).use { out ->
-                    out.write(line.toByteArray(Charsets.UTF_8))
+                    out.write(safe.toByteArray(Charsets.UTF_8))
                     out.flush()
                     if (forceSync) {
                         // Only fatal records force durable storage; ordinary errors run asynchronously.
@@ -187,7 +188,12 @@ object AppLogger {
 
     fun readLogs(): String {
         val file = logFile ?: return ""
-        return if (file.exists()) file.readText() else ""
+        return if (file.exists()) LogRedaction.clean(file.readText()) else ""
+    }
+
+    fun shareableLog(source: File): File {
+        val dir = File(source.parentFile, "shared").apply { mkdirs() }
+        return File(dir, source.name).apply { writeText(LogRedaction.clean(source.readText())) }
     }
 
     fun listLogFiles(): List<File> {
@@ -212,9 +218,7 @@ object AppLogger {
                 for (file in errorFiles) {
                     if (!file.exists()) continue
                     zip.putNextEntry(ZipEntry(file.name))
-                    file.inputStream().use { input ->
-                        input.copyTo(zip)
-                    }
+                    zip.write(LogRedaction.clean(file.readText()).toByteArray())
                     zip.closeEntry()
                 }
             }

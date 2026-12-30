@@ -3,6 +3,9 @@ package com.manga.translate
 import com.manga.translate.storage.GlossaryStore
 import com.manga.translate.translation.GlossaryWriteCoalescer
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -30,6 +33,43 @@ class GlossaryWriteCoalescerTest {
         }
         glossaryStore = GlossaryStore()
         now = 1_700_000_000_000L
+    }
+
+    @Test
+    fun `reader waits for its own glossary commit but other target languages stay independent`() {
+        glossaryStore.save(folder, mapOf("A" to "existing"))
+        glossaryStore.save(folder, mapOf("A" to "other"), "en")
+        val writing = CountDownLatch(1)
+        val reading = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val additions = object : AbstractMap<String, String>() {
+            override val entries: Set<Map.Entry<String, String>>
+                get() {
+                    // mergeAdditions has read the previous snapshot and holds the file lock here.
+                    writing.countDown()
+                    check(release.await(10, TimeUnit.SECONDS))
+                    return mapOf("B" to "added").entries
+                }
+        }
+        val pool = Executors.newFixedThreadPool(3)
+        try {
+            val writer = pool.submit<Map<String, String>> { glossaryStore.mergeAdditions(folder, additions) }
+            check(writing.await(5, TimeUnit.SECONDS))
+            val reader = pool.submit<Map<String, String>> {
+                reading.countDown()
+                glossaryStore.load(folder)
+            }
+            check(reading.await(5, TimeUnit.SECONDS))
+            val other = pool.submit<Map<String, String>> { glossaryStore.load(folder, "en") }
+            assertEquals(mapOf("A" to "other"), other.get(5, TimeUnit.SECONDS))
+            release.countDown()
+            val expected = mapOf("A" to "existing", "B" to "added")
+            assertEquals(expected, writer.get(5, TimeUnit.SECONDS))
+            assertEquals(expected, reader.get(5, TimeUnit.SECONDS))
+        } finally {
+            release.countDown()
+            pool.shutdownNow()
+        }
     }
 
     private fun newCoalescer(throttleMillis: Long = 3_000L) = GlossaryWriteCoalescer(

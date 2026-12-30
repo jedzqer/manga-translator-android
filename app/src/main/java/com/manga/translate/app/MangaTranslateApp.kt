@@ -46,7 +46,6 @@ class MangaTranslateApp : Application() {
         })
         syncAppLocales()
         CoroutineScope(Dispatchers.IO).launch {
-            appContainer.libraryPreferencesGateway.clearObsoleteTypesettingFlags()
             TypesetOverlays.clearObsoleteCaches(cacheDir)
         }
         val settingsStore = appContainer.settingsStore
@@ -67,12 +66,17 @@ class MangaTranslateApp : Application() {
             taskPersistence.clear()
             previousHandler?.uncaughtException(thread, throwable)
         }
-        // Never auto-resume after process restart. Page progress lives in *.ocr.json / *.json;
+        // Never auto-resume after process restart. Page progress survives separately;
         // re-running a dead task only re-triggers crashes (e.g. native model load).
         if (taskPersistence.load() != null) {
             AppLogger.log("Library", "Discarding pending translation on cold start")
             taskPersistence.clear()
         }
+    }
+
+    override fun onTerminate() {
+        appContainer.translationStore.close()
+        super.onTerminate()
     }
 
     private fun syncAppLocales() {
